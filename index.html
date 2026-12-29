@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#24161c">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&display=swap">
+<script>
+// Chrome's "Desktop site" setting lays a phone out as a 980px-wide screen, which makes everything tiny. Undo that.
+(function(){var e=document.documentElement;function fit(){var land=innerWidth>innerHeight,a=Math.min(screen.width,screen.height),b=Math.max(screen.width,screen.height),w=land?b:a,k=innerWidth/w;e.style.zoom=self===top&&navigator.maxTouchPoints>0&&a<600&&k>1.25?k.toFixed(3):''}fit();addEventListener('resize',fit)})();
+</script>
 <style>
 /* Low glare on purpose, in both themes: rose-brown like FL-41 migraine lenses, no white, no blue */
 :root{color-scheme:dark;--bg:#24161c;--band:#3a2029;--pan:#33212a;--line:#573a45;--ink:#f2ddd3;--dim:#c9a9a4;--rose:#ee7f86;--peach:#f2b48a;--plum:#a884b8;--on:#24161c}

@@ -9,7 +9,7 @@ It runs in the browser with no server and no build step. Entries stay on the pho
 - `index.html`: screens and styles
 - `app.js`: check-in, trends, diary, doctor report, settings
 - `core.js`: questions, speech parser, warning signs, statistics
-- `sw.js`, `manifest.json`, `icon.svg`: home-screen install and offline use
+- `sw.js`, `manifest.json`, `icon-*.png`, `icon.svg`: home-screen install and offline use
 - `tests/core.test.js`: tests for the parser, warnings and statistics
 
 ## Run it
