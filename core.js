@@ -40,6 +40,7 @@ const MEDS = [
 const PREV = /propranolol|propranalol|propane? all|propanol\w*|top(?:a|era|ira) ?mate?|top ?a max|amy? ?trip ?t\w+|metoprolol|topiramate|topamax|to pyramid?|a ?jovy|amitriptyline|nortriptyline|ajovy|aimovig|emgality|qulipta|vyepti|candesartan|valproate|depakote|venlafaxine/;
 const FOOD = [['choc', 'Chocolate', /chocolate/], ['cheese', 'Aged cheese', /(aged|blue|sharp|pimento) cheese|parmesan|cheddar|brie|gouda|feta|cheese board/], ['meat', 'Processed meat', /bacon|hot ?dogs?|deli meat|lunch ?meat|salami|pepperoni|sausage|ham\b/], ['msg', 'Takeout or MSG', /msg|takeout|take out|chinese food|fast food|ramen/], ['citrus', 'Citrus', /oranges?\b|grapefruit|lemons?|citrus/], ['nuts', 'Nuts', /\bnuts\b|peanuts?|peanut butter|almonds?/], ['sweet', 'Artificial sweetener', /diet (coke|soda|pepsi)|aspartame|sweetener|sugar free/]];
 const EXPO = [['bright', 'Bright light or glare', /glare|lights?( [a-z]+){0,5} (so|too|really) bright|bright (light|lights|sun|store|screen)s?|fluorescent/], ['odor', 'Strong smell or smoke', /diesel|sealer|epoxy|paint thinner|exhaust|(smell\w*|fumes?|breathing)( of| from| in)?( the| that| all that)? paint|paint(ing)?( [a-z]+){0,3} (fumes?|smell\w*|stinks?|stunk)|fume|perfume|cologne|fumes|smoke|(?:strong|weird|bad) smells?|candles?|cleaning (chemicals|products)/], ['noise', 'Loud noise', /loud/], ['screen', 'Long screen time', /(screen|computer|phone) (all day|time)|all day (on|at) (the|my) (computer|screen|phone)/], ['travel', 'Travel', /travel\w*|flew|flight(?! of)|long drive|drove (for )?\d+ hours?|road trip/], ['weather', 'Storm or big weather change', /storm\w*|thunder(?!clap)\w*|weather (chang\w*|shift\w*)|(cold|warm) front/]];
+const FEELS = [['side', 'On one side', /(?<!other )(?<!(?:vision|eyes|mouth|face|lights)\b[^.]{0,30})\b(?:one|left|right) side\b(?! of (?:my |the )?(?:face|body|neck|back|chest|road|street))(?! (?:(?:went|is|was|feels|felt|got|has gone) )?(?:numb|weak|tingl|limp|heavy))|one sided|behind (?:my |the |one )?(?:left |right |one )?eye\b|(?:left|right) temple\b/], ['throb', 'Throbbing or pounding', /throb\w*|pound(?:s|ed|ing)\b|pulsing|pulsat\w*/], ['move', 'Worse when I move', /worse (?:when(?:ever)? |if |with |every time )(?:i |i'm )?(?:\w+ )?(?:mov\w*|walk\w*|bend\w*|climb\w*|stairs|stand\w*|activity|exercise)|(?:moving|movement|walking|stairs|bending)( [a-z]+){0,3} (?:makes|made|make) it (?:so much |a lot )?worse|hurts? to move/], ['press', 'Pressure or a tight band', /tight band|(?:head|skull) (?:is |was |feels |felt )?(?:in a vise|squeez\w*|full of pressure)|pressure (?:in|on|around|behind) (?:my |the )?(?:head|eyes?|forehead|sinus\w*)|(?:feels|felt)( like)? (?:a lot of )?pressure/]];
 const pairs = a => a.map(x => [x[0], x[1]]);
 const YN = [[1, 'Yes'], [0, 'No']];
 const has = (v, D) => [D && D.kind, v.kind].some(k => ['head', 'body', 'mig', 'other'].includes(k));
@@ -53,9 +54,12 @@ const Q = [
   { id: 'kind', k: 'mna', s: 'Migraine', q: { m: 'Any migraine or headache, now or overnight?', n: 'Did you have a migraine or headache today?', a: 'What kind is it?' }, o: Object.entries(KIND).filter(x => x[0] !== 'other') },
   { id: 'pain', k: 'mna', s: 'Pain', q: 'How bad is the pain at its worst, from 0 to 10?', t: 'num', o: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], u: '/10', show: v => has(v), g: ['1 to 3: mild, can ignore it', '4 to 6: moderate, hard to ignore', '7 to 9: severe, can\'t do much', '10: the worst imaginable'] },
   { id: 'start', k: 'mna', s: 'Started', q: 'When did it start?', o: [['night', 'Overnight', 'Or woke up with it'], ['am', 'Morning', 'Before noon'], ['pm', 'Afternoon', 'Noon to 5'], ['eve', 'Evening', 'After 5']], show: v => has(v) },
+  { id: 'dur', k: 'mn', s: 'Lasted', q: 'How long has it lasted, or how long did it last?', o: [[0, 'Still going'], [1, 'Under 1 hour'], [2, '1 to 4 hours'], [3, '4 to 24 hours'], [4, '1 to 3 days'], [5, 'Over 3 days']], show: v => has(v), g: ['If you slept it off, count until you woke up without it', 'More than 3 days without a break: call your doctor'] },
+  { id: 'feel', k: 'mna', s: 'Head pain', q: 'What does the head pain feel like?', t: 'multi', o: pairs(FEELS), show: v => v.kind === 'head' || v.kind === 'mig' },
   { id: 'sym', k: 'mna', s: 'Body', q: { m: 'What do you notice in your body this morning?', n: 'What did your body feel today?', a: 'What else do you feel?' }, t: 'multi', o: pairs(SYM) },
   { id: 'meds', k: 'mna', s: 'Rescue medicine', q: 'Did you take anything to stop it?', t: 'multi', o: null, show: (v, D) => has(v, D) || (v.meds && v.meds.length) },
   { id: 'relief', k: 'mna', s: 'Relief', q: 'How much did the medicine help?', o: [[0, 'Not at all', 'No change'], [1, 'A little', 'Took the edge off'], [2, 'Mostly', 'Still there, but manageable'], [3, 'It stopped it', 'Completely gone']], show: (v, D) => (v.meds && v.meds.length) || (D && D.meds && D.meds.length) },
+  { id: 'pf', k: 'mn', s: '2 hours after medicine', q: 'Were you pain-free, or symptom-free, 2 hours after the medicine?', o: [[1, 'Yes, and it stayed gone'], [2, 'Yes, but it came back'], [0, 'No']], show: v => v.relief >= 2 && !!(v.meds && v.meds.length) },
   { id: 'dis', k: 'n', s: 'Got in the way', q: 'How much did it get in the way of your day?', o: [[0, 'Not at all', 'Did everything I planned'], [1, 'A little', 'Slower, but got it done'], [2, 'A lot', 'Did less than half, or had to lie down'], [3, 'Stopped my day', 'In bed, or missed work or plans']], show: has },
   { id: 'stress', k: 'n', s: 'Stress', q: 'How stressful was today?', o: [[1, 'Low', 'Calm, easy day'], [2, 'Medium', 'Busy or worried, but handled it'], [3, 'High', 'Tense, upset or overwhelmed']] },
   { id: 'skip', k: 'n', s: 'Skipped a meal', q: 'Did you skip a meal or eat very late?', o: YN },
@@ -66,7 +70,8 @@ const Q = [
   { id: 'move', k: 'n', s: 'Exercise', q: 'Did you exercise today?', o: YN },
   { id: 'period', k: 'n', s: 'Period', q: 'Are you on your period?', o: YN, set: 'period' },
   { id: 'expo', k: 'n', s: 'Around you', q: 'Any of these today?', t: 'multi', o: pairs(EXPO) },
-  { id: 'food', k: 'n', s: 'Food', q: 'Did you eat any of these today?', t: 'multi', o: pairs(FOOD) }
+  { id: 'food', k: 'n', show: v => !!(v.food && v.food.length), // weak evidence, so never asked, only kept when she brings it up
+    s: 'Food', q: 'Did you eat any of these today?', t: 'multi', o: pairs(FOOD) }
 ];
 const medList = cust => (cust || []).filter(m => m.name && m.cls !== 'p').map(m => [m.name, m.cls]).concat(MEDS.map(m => [m[0], m[1]]));
 function questions(kind, v, D, set) { return Q.filter(q => q.k.includes(kind) && (!q.set || set[q.set]) && !(q.id === 'prev' && kind === 'm' && set.pn) && (!q.show || q.show(v, D, kind, q.id))); }
@@ -202,6 +207,14 @@ function parse(text, kind, cust, back, last) {
     else if ((m = t.match(/(?:started|began|came on|hit|kicked in|since)(?: [a-z']+){0,3} (morning|noon|lunch|afternoon|evening|dinner|tonight)/)) && !neg(t, m.index)) v.start = { morning: 'am', noon: 'pm', lunch: 'pm', afternoon: 'pm' }[m[1]] || 'eve';
   }
 
+  if (v.kind !== 'none') {
+    const band = h => h < 1 ? 1 : h < 4 ? 2 : h <= 24 ? 3 : h <= 72 ? 4 : 5, U = { m: 1 / 60, h: 1, d: 24 };
+    const n = x => x === 'half an' ? .5 : /^an?$/.test(x) ? 1 : +x, N = '(\\d+(?:\\.\\d+)?|half an|an?)(?: or so)? (min|hour|hr|day)';
+    if (/(?<!period(?: is|'s)? )\bstill (?:have (?:it|the|this|a)|got (?:it|the|this|a)|here\b|there\b|going\b|hurting|hurts|pounding|throbbing|not gone)|never (?:really )?left|(?:won't|hasn't|has not) (?:quit|go away|let up|left|gone away|stopped)/.test(t)) v.dur = 0;
+    else if ((m = t.match(new RegExp('last(?:ed|s|ing)?(?: (?:for|about|around|maybe|like|only|almost|nearly|over|a good))* ' + N)) || !find(t, /took|pill|tablet|medicine/) && t.match(new RegExp('(?:gone|over|ended|went away|cleared|passed|stopped) (?:in|within|after)(?: (?:about|around|maybe|like))* ' + N)) || t.match(/(\d+(?:\.\d+)?) (hour|hr|day|min)(?:ute)? (?:migraine|headache|spell|attack)/)) && !/pill|tablet|triptan|excedrin|advil|tylenol|aleve/.test(t.slice(m.index, m.index + m[0].length))) v.dur = band(n(m[1]) * U[m[2][0]]);
+    else if (/(?:migraine|headache|dizz\w*|vertigo|it) (?:was |lasted |hung around |hurt )?(?:all|the whole|the entire) (?:day|night)|all day (?:migraine|headache)/.test(t)) v.dur = 3;
+    const fe = pick(t, FEELS); if (fe.length && v.kind !== 'body' && (v.kind || last && RANK[last] >= 1 || kind === 'a')) v.feel = fe;
+  }
   const all = (cust || []).filter(c => c.name && c.cls !== 'p').map(c => [c.name, c.cls, new RegExp(c.name.toLowerCase().replace(/[^a-z0-9 ]/g, '.').trim())]).concat(MEDS);
   const meds = all.filter(x => { if (find(t, x[2]) !== 1) return false; const k = new RegExp('\\b(?:' + x[2].source + ')').exec(t), a = k ? t.slice(k.index + k[0].length, k.index + k[0].length + 24) : ''; return !/^ (no|none)(?= ?[.,]|$| not)|^ not (needed|today|necessary)/.test(a); }).map(x => x[0]);
   if (meds.length) v.meds = meds;
@@ -215,6 +228,12 @@ function parse(text, kind, cust, back, last) {
   // "did not help" about snoring is not about a pill
   if (v.relief != null && !(v.meds && v.meds.length) && !/\b(that|pill|pills|medicine|meds|one|it)( really| still| only| just)? (didn't|helped|worked|took the|knocked|did nothing|does|kicked in|is not touching)/.test(t)) delete v.relief;
 
+  if (v.meds && v.meds.length || v.relief != null) {
+    let back2 = 0; // "it came back" alone does not say whether it was gone by 2 hours, so that stays open
+    if (/(?:gone|went away|stopped|pain free|knocked it out|cleared(?: up)?)\b[^.]{0,50}(?:came (?:right |straight )?back|returned|was back)/.test(t)) back2 = 1;
+    if ((v.relief >= 2 || back2) && (m = t.match(/(?:gone|pain free|went away|stopped|cleared(?: up)?|knocked (?:it|that) out)\b[^.]{0,20}? (?:in|within|after)(?: (?:about|around|maybe|like|under))* (\d+(?:\.\d+)?|half an|an?) (min|hour|hr)/))) { v.pf = (m[1] === 'half an' ? .5 : /^an?$/.test(m[1]) ? 1 : +m[1]) * (m[2][0] === 'm' ? 1 / 60 : 1) <= 2 ? back2 ? 2 : 1 : 0; if (v.dur != null && !/last/.test(t)) delete v.dur; } // "gone in an hour" after a pill is about the pill
+    if (back2) v.relief = 2;
+  }
   if (kind === 'n') {
     if (/(stayed|was|been|stuck|lay|laid)( [a-z]+)? in bed|in bed all day|lost the (whole )?(day|afternoon|morning)|missed (both|all)( my)? classes|left work|missed (class|my shift|the whole)|couldn't (get up|function|do anything)|(missed|left|called off|called in|went home from) (work|school|sick)|called in sick/.test(t)) v.dis = 3;
     else if (/had to (lie|lay|stop|cancel|miss|leave|pull over)|canceled|cancelled|struggled/.test(t)) v.dis = 2;
@@ -420,6 +439,21 @@ function demo(end, n) { // made-up example days, clearly labelled in the app and
 const symL = k => (SYM.find(s => s[0] === k) || [k, k])[1];
 const said = (text, word) => find(norm(text), new RegExp(norm(word).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b')) === 1;
 const busy = D => { const k = D.slice(-90).filter(x => x.att != null); return k.length >= 20 && k.filter(x => x.att).length / k.length >= .45; }; // too few clear days for a fair comparison
-const API = { busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
+// Asked once. Red flags are from the SNNOOP10 list doctors use to decide who needs a closer look
+const BG = [
+  ['est', 'Birth control or hormones that contain estrogen?', 'Pills, a patch or a ring. Not sure is fine.'],
+  ['old', 'Did the headaches first start after age 50?'],
+  ['chg', 'Have they clearly changed in the last few months?', 'New type of pain, or steadily getting worse.'],
+  ['pos', 'Do they come on or change a lot when you stand up or lie down?'],
+  ['cgh', 'Are they set off by coughing, sneezing, straining or exercise?'],
+  ['ill', 'Any history of cancer or a weak immune system?'],
+  ['prg', 'Pregnant, or had a baby in the last 3 months?']];
+const FLAGS = { old: 'Headaches first started after age 50', chg: 'Headaches have clearly changed in the last few months', pos: 'Headaches change with standing up or lying down', cgh: 'Headaches set off by coughing, straining or exercise', ill: 'History of cancer or a weak immune system', prg: 'Pregnant or recently had a baby' };
+// Counts over the last 3 months, in the way the MIDAS questionnaire adds them up
+const MID = ['Days you missed work or school', 'Other days when you got half or less done at work or school', 'Days you did no housework', 'Other days when you got half or less of the housework done', 'Days you missed family, social or fun plans'];
+const grade = n => n <= 5 ? 'little or no disability' : n <= 10 ? 'mild disability' : n <= 20 ? 'moderate disability' : 'severe disability';
+// The two-hour test doctors use for rescue medicine. "Not at all" and "a little" already answer it
+function twoHour(D) { const a = D.filter(x => x.meds && x.meds.length && (x.pf != null || x.relief != null && x.relief < 2)); return { n: a.length, free: a.filter(x => x.pf >= 1).length, back: a.filter(x => x.pf === 2).length }; }
+const API = { BG, FLAGS, MID, grade, FEELS, twoHour, busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
 if (typeof module !== 'undefined') module.exports = API; else root.MJ = API;
 })(this);
