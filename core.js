@@ -454,6 +454,27 @@ const MID = ['Days you missed work or school', 'Other days when you got half or 
 const grade = n => n <= 5 ? 'little or no disability' : n <= 10 ? 'mild disability' : n <= 20 ? 'moderate disability' : 'severe disability';
 // The two-hour test doctors use for rescue medicine. "Not at all" and "a little" already answer it
 function twoHour(D) { const a = D.filter(x => x.meds && x.meds.length && (x.pf != null || x.relief != null && x.relief < 2)); return { n: a.length, free: a.filter(x => x.pf >= 1).length, back: a.filter(x => x.pf === 2).length }; }
-const API = { BG, FLAGS, MID, grade, FEELS, twoHour, busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
+/* ---------- medicine changes, and the week in short ---------- */
+const PNAMES = [['Propranolol', /propranolol|propranalol|propane? all|propanol\w*/], ['Topiramate (Topamax)', /top(?:a|era|ira) ?mate?|top ?a max|topiramate|topamax|to pyramid?/], ['Amitriptyline', /ami ?trip ?t\w+|amy ?trip ?t\w+|amitriptyline/], ['Nortriptyline', /nortriptyline/], ['Metoprolol', /metoprolol/], ['Ajovy', /a ?jovy/], ['Aimovig', /aimovig/], ['Emgality', /emgality/], ['Qulipta', /qulipta/], ['Vyepti', /vyepti/], ['Candesartan', /candesartan/], ['Valproate (Depakote)', /valproate|depakote/], ['Venlafaxine', /venlafaxine/], ['Botox', /botox/]];
+function medChange(text, meds) { // "started Topamax today". Only daily or preventive medicines: starting a pain pill is just taking it
+  const t = scrub(norm(text).replace(/\b(?:he|she|they|we)(?: has| have| had| just)? (started|switched|put|took|increased|raised|upped|doubled|lowered|decreased|cut|stopped) (me|my)\b/g, 'i $1 $2')), own = (meds || []).filter(m => m.cls === 'p' && m.name).map(m => [m.name, new RegExp(m.name.toLowerCase().split(/[ (]/)[0].replace(/[^a-z0-9]/g, '.'))]);
+  const fill = '(?: (?:taking|on|my|the|a|new|daily|using|me|to|dose|of|back|this|with))*? ';
+  for (const [name, re] of [...own, ...PNAMES]) for (const [what, vb] of [['stop', 'stopped|quit|came off|went off|got off|took me off|done with'], ['dose', 'increased|raised|upped|doubled|lowered|decreased|cut'], ['start', 'started|began|switched|put']]) {
+    const m = new RegExp('\\b(?:' + vb + ')' + fill + '(?:' + re.source + ')').exec(t); if (m && !neg(t, m.index) && !new RegExp('\\b' + WHO + '(?: \\w+)?(?: has| had| is| was| just)? $').test(t.slice(0, m.index))) return { name, what };
+  }
+  return null;
+}
+function medEffect(recs, log, today) { // migraine days per 30 logged days on each side of a change, with nothing else changing in between
+  const C = (log || []).filter(e => e.what !== 'side').slice().sort((a, b) => a.d < b.d ? -1 : 1), cnt = (from, to) => { let a = 0, n = 0; for (const d in recs) if (d >= from && d <= to) { const x = merge(recs[d]); if (x.att != null) { n++; if (x.att) a++; } } return { a, n, r: n ? a / n * 30 : 0 }; };
+  return C.map(e => { const p = C.filter(x => x.d < e.d).pop(), q = C.find(x => x.d > e.d), lo = addDay(e.d, -90), hi = addDay(e.d, 89), b = cnt(p && p.d > lo ? p.d : lo, addDay(e.d, -1)), end = q ? addDay(q.d, -1) : today, a = cnt(e.d, end < hi ? end : hi); return { ...e, b, a, ok: a.n >= 14 && b.n >= 14 }; });
+}
+function week(D, own) { // D ends today and is at least 30 days long
+  const L = D.length, W = D.slice(-7), P = D.slice(-14, -7), sm = S => { const k = S.filter(x => x.att != null), z = S.map(x => x.sleep).filter(x => x != null); return { days: S.filter(x => x.any).length, n: k.length, a: k.filter(x => x.att).length, sleep: z.length >= 3 ? z.reduce((x, y) => x + y) / z.length : null, meds: S.filter(x => x.meds && x.meds.length).length }; };
+  const st = []; for (let i = Math.max(1, L - 7); i < L; i++) if (D[i].att && D[i - 1].att !== true) st.push(i);
+  let same = []; if (st.length > 1) for (const [name, f] of factors(D, own)) { if (!st.every(i => f(i) === true)) continue; let y = 0, n = 0; for (let i = Math.max(1, L - 30); i < L; i++) if (D[i].att === false) { const v = f(i); if (v != null) { n++; if (v) y++; } } if (n >= 5 && y / n < .4) same.push([name, y / n]); } // skip what is true on most clear days too
+  same = same.sort((a, b) => a[1] - b[1]).slice(0, 2).map(x => x[0]);
+  return { now: sm(W), was: sm(P), starts: st.length, same };
+}
+const API = { medChange, medEffect, week, BG, FLAGS, MID, grade, FEELS, twoHour, busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
 if (typeof module !== 'undefined') module.exports = API; else root.MJ = API;
 })(this);
