@@ -131,8 +131,10 @@ function scrub(t, back) {
 }
 // these, without a headache, could be a body migraine, so the app asks instead of writing "none"
 const HARD = ['nausea', 'vomit', 'light', 'sound', 'smell', 'dizzy', 'belly', 'aura', 'numb', 'weak', 'speech'];
+// "my mom's left arm hurts". Not used for warnings: a drooping face matters whoever it belongs to
+const THEIRS = new RegExp('\\b' + WHO + "'s (?:left |right )?(?:head|arms?|hands?|legs?|back|neck|stomach|shoulders?|face|knees?|feet|foot)\\b[^.]*?" + ME, 'g');
 function parse(text, kind, cust, back, last) {
-  const raw = norm(text); let t = scrub(raw, back), v = {}, m;
+  const raw = norm(text); let t = scrub(raw, back).replace(THEIRS, ' . '), v = {}, m;
   // stress first, so "stress was 7 out of 10" is never read as pain
   if ((m = t.match(/stress\w*(?: level)?(?: was| is| at| has been)?(?: about| around| like)?(?: an?)? (\d+)(?: out of 10|\/10)?/))) { v.stress = +m[1] >= 7 ? 3 : +m[1] >= 4 ? 2 : 1; t = t.replace(m[0], ' '); }
   else if ((m = /stress\w*/.exec(t))) {
@@ -291,6 +293,20 @@ function urgentDays(recs, days, meds) { // days with warning signs or a hospital
   return days.filter(d => recs[d]).map(d => { const t = [recs[d].m, recs[d].a, recs[d].n].filter(Boolean).map(x => x.text || ''), s = [...new Set(t.flatMap(x => redFlag(x, meds)))].map(x => SIGNL[x]).filter(Boolean); if (t.some(x => find(scrub(norm(x)), /(went|was|been|kept me|home|back|took me|trip|trips)( [a-z]+){0,4} (?:er|emergency room|hospital)\b/) === 1)) s.push('went to the hospital or ER'); return { d, s }; }).filter(x => x.s.length).reverse();
 }
 
+// Where she felt it, side included: "my left arm hurt" -> left arm. Read from the saved words, so older check-ins count too
+const PART = '(upper arm|forearm|arm|hand|fingers?|elbow|wrist|shoulder|leg|thigh|calf|foot|feet|hip|knee|jaw|eye|ear|temple|face|cheek|neck|back|side)s?', FEEL = "(?:hurt\\w*|ach(?:e|es|ed|ing|y)|pain\\w*|sore|throb\\w*|pound\\w*|numb(?!er)\\w*|tingl\\w*|weak\\w*|heavy|stiff\\w*|burn\\w*|cramp\\w*|tight\\w*)", MIDW = "(?: (?!not\\b|no\\b|never\\b|but\\b|without\\b)(?![a-z]+n't)[a-z']+){0,4}?";
+function spots(text) {
+  const t = scrub(norm(text)).replace(THEIRS, ' . ').replace(/\b(arm|hand|shoulder|leg|foot|hip|knee|jaw|eye|ear|temple|face|neck) on (?:the|my) (left|right)(?: side)?\b/g, '$2 $1').replace(/\b(left|right) side of (?:my |the )?(head|face|neck|body|back|jaw)\b/g, (m, a, b) => b === 'body' ? a + ' side' : a + ' ' + b), P = PART.replace('(upper', '(head|upper'), out = [];
+  const add = (sd, x, i) => { if (neg(t, i)) return; x = { feet: 'foot', finger: 'fingers' }[x] || x; if (x === 'head' && !sd || x === 'side' && !sd) return; for (const y of sd === 'both' ? ['left', 'right'] : [sd]) out.push((y ? y + ' ' : '') + x); };
+  for (const m of t.matchAll(new RegExp('\\b(?:(left|right|both) )?(?:of )?(?:my )?' + P + "(?:'s)?" + MIDW + ' ' + FEEL, 'g'))) add(m[1], m[2], m.index);
+  for (const m of t.matchAll(new RegExp('\\b' + FEEL + '(?: (?:in|on|down|behind|all|up|around|is|was|feeling|mostly|just|and|a|bad|really)){0,4}(?: (?:my|the|one))? (?:(left|right|both) )?(?:my )?' + P + '\\b', 'g'))) add(m[1], m[2], m.index);
+  const u = [...new Set(out)]; return u.filter(x => / /.test(x) || !u.some(y => y.endsWith(' ' + x))); // "left arm" replaces a bare "arm"
+}
+function where(recs, D) { // how often each place came up, on migraine days and on clear days
+  const M = {}, n = [0, 0]; for (const x of D) { const r = recs[x.d]; if (!r || x.att == null) continue; const k = x.att ? 0 : 1; n[k]++; for (const p of new Set([r.m, r.a, r.n].filter(Boolean).flatMap(z => spots(z.text || '')))) (M[p] = M[p] || [0, 0])[k]++; }
+  return { n, list: Object.entries(M).map(([name, c]) => ({ name, a: c[0], b: c[1] })).filter(x => x.a + x.b > 1).sort((x, y) => y.a - x.a || y.b - x.b).slice(0, 5) }; // a one-off stays in the diary, not on this list
+}
+
 /* ---------- days ---------- */
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
@@ -321,6 +337,18 @@ function fisher(a, b, c, d) { // two-sided exact test
   const p = x => Math.exp(k - lf(x) - lf(r1 - x) - lf(c1 - x) - lf(r2 - c1 + x)), p0 = p(a); let s = 0;
   for (let x = Math.max(0, c1 - r2); x <= Math.min(r1, c1); x++) if (p(x) <= p0 * (1 + 1e-7)) s += p(x);
   return Math.min(1, s);
+}
+// Look back through everything she said for words that keep turning up on the day a migraine starts or the day before, and rarely otherwise
+const DULL = new Set(("about above after again all almost already also although always and any anything anyway are around away back bad been before being best better between big both but came can cant come could day days did didnt does doesnt doing dont done down each else even ever every everything feel feeling feels felt few fine first for from gave get gets getting give gone good got great had half hard has have having head headache her here him his home hour hours how into its just keep kept kind knew know last least left less let life like little long look lot made make many maybe mean might migraine mind minute minutes more morning most much myself need never new next night none normal nothing now off okay once one only other our out over pain part pretty probably put quite really right said same saw say see seem should since slept sleep some something soon started start still stopped stop such sure take taken taking talk tell than thank that thats the their them then there these they thing things think this those though thought through time tired today together told tomorrow tonight too took try trying under until very wait wake walk want wanted was way week well went were what when where which while who why will with without woke work worked worse worst would yeah year yes yesterday yet you your zero hurt hurts hurting ache aching medicine pill pills meds helped help attack coming two three four five six seven eight nine ten dark laid lying rest throbbing pounding water drink drank drinks ate eat eaten breakfast lunch dinner meal meals skipped stress stressed stressful glass glasses exercise period side sided left eyes behind arms hand hands legs foot feet face neck shoulder shoulders body stomach lines doctor hospital couch room quiet call called worth hours ounces coffee sodas").split(' '));
+const stem = w => w.length > 4 ? w.replace(/(?:ers|ing|ed|er|es|s)$/, '') : w;
+function stands(recs, D) {
+  const KNOWN = [...SYM, ...FOOD, ...EXPO].map(x => x[2]).concat(MEDS.map(x => x[2]), PREV), seen = {}, W = D.map(x => {
+    const r = recs[x.d], m = new Map(); if (r) for (const w of scrub(' ' + [r.m, r.a, r.n].filter(Boolean).map(z => z.text || '').join('. ').toLowerCase().replace(/[\u2018\u2019']/g, '') + ' ').match(/[a-z\u00c0-\u024f]{4,}/g) || []) if (!DULL.has(w) && !KNOWN.some(k => k.test(w))) m.set(stem(w), w); return m; });
+  const P = [], Z = []; for (let i = 1; i < D.length; i++) { if (D[i].att == null || D[i - 1].att === true) continue; const k = new Map([...W[i - 1], ...W[i]]); (D[i].att ? P : Z).push(k); }
+  if (P.length < 4 || Z.length < 8) return [];
+  const all = {}; for (const k of [...P, ...Z]) for (const [x, w] of k) { (all[x] = all[x] || { n: 0, f: {} }).n++; all[x].f[w] = (all[x].f[w] || 0) + 1; }
+  const L = Object.entries(all).filter(([, v]) => v.n >= 3); // the more words compared, the stricter the bar
+  return L.map(([x, v]) => { const a = P.filter(k => k.has(x)).length, c = v.n - a; return { name: Object.entries(v.f).sort((y, z) => z[1] - y[1])[0][0], a, n1: P.length, c, n0: Z.length, p: fisher(a, P.length - a, c, Z.length - c) }; }).filter(x => x.a >= 3 && x.a / x.n1 > x.c / x.n0 && x.p * L.length < .1).sort((x, y) => x.p - y.p).slice(0, 5);
 }
 const med = a => { a = a.filter(x => x != null).sort((x, y) => x - y); return a.length ? a[a.length >> 1] : null; };
 function factors(D, own) {
@@ -387,6 +415,6 @@ function demo(end, n) { // made-up example days, clearly labelled in the app and
 const symL = k => (SYM.find(s => s[0] === k) || [k, k])[1];
 const said = (text, word) => find(norm(text), new RegExp(norm(word).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b')) === 1;
 const busy = D => { const k = D.slice(-90).filter(x => x.att != null); return k.length >= 20 && k.filter(x => x.att).length / k.length >= .45; }; // too few clear days for a fair comparison
-const API = { busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
+const API = { busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
 if (typeof module !== 'undefined') module.exports = API; else root.MJ = API;
 })(this);
