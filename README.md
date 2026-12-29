@@ -10,7 +10,7 @@ It runs in the browser with no build step. Saved entries stay on the phone that 
 - `app.js`: check-in, trends, diary, doctor report, settings
 - `core.js`: questions, speech parser, warning signs, statistics
 - `api/read.js`: optional smart reading. Sends the words of a check-in to Claude Haiku 5.5 and returns the answers. Stores nothing
-- `sw.js`, `manifest.json`, `icon-*.png`, `icon.svg`: home-screen install and offline use
+- `sw.js`, `manifest.json`, `icon2-*.png`, `icon2.svg`: home-screen install and offline use
 - `tests/core.test.js`: tests for the parser, warnings and statistics
 
 ## Run it
