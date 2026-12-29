@@ -31,14 +31,17 @@ async function cloud() {
 let mic = null, live = false;
 function claudeMic(d) { let on = {}; d.onPartial(x => on.part && on.part(x.text)); d.onFinal(x => on.fin && on.fin(x.text)); d.onState(x => { if (x.state === 'idle') on.end && on.end(); }); return { start(h) { on = h; return d.start(); }, stop() { return d.stop(); } }; }
 const SR = self.SpeechRecognition || self.webkitSpeechRecognition;
-if (SR && !framed) mic = { // short sessions that restart: Android Chrome repeats words in continuous mode
+if (SR && !framed) mic = { // keeps listening through pauses, and starts again if the phone stops it
   want: false, r: null,
   start(h) {
     this.want = true; let quiet = 0;
-    const go = () => { const r = this.r = new SR(); let cur = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
-      r.onresult = e => { cur = [...e.results].map(x => x[0].transcript).join(' ').trim(); h.part(cur); };
+    const go = () => { const r = this.r = new SR(); let parts = [], sent = 0; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = true;
+      r.onresult = e => { // Android repeats a growing phrase as if it were new results, so a result that extends the last one replaces it
+        parts = []; for (const x of e.results) { const t = x[0].transcript.trim(), last = parts[parts.length - 1]; if (!t) continue; if (last != null && t.toLowerCase().startsWith(last.toLowerCase())) parts[parts.length - 1] = t; else if (last == null || !last.toLowerCase().startsWith(t.toLowerCase())) parts.push(t); }
+        while (sent < parts.length - 1) h.fin(parts[sent++]); h.part(parts[parts.length - 1] || '');
+      };
       r.onerror = e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { this.want = false; h.err(e.error); } else if (e.error === 'network') { this.want = false; h.err('network'); } };
-      r.onend = () => { if (cur) { quiet = 0; h.fin(cur); } else quiet++; if (this.want && quiet < 2) { try { go(); } catch { this.want = false; h.end(); } } else { this.want = false; h.end(); } };
+      r.onend = () => { if (parts.length) { quiet = 0; while (sent < parts.length) h.fin(parts[sent++]); } else quiet++; if (this.want && quiet < 2) { try { go(); } catch { this.want = false; h.end(); } } else { this.want = false; h.end(); } };
       r.start(); };
     try { go(); return Promise.resolve(); } catch (e) { this.want = false; return Promise.reject(e); }
   },
@@ -163,7 +166,7 @@ function drawCheck() {
   }
   drawList();
 }
-const HINT = { sleep: 'how many hours', sq: 'good or bad', kind: 'any, and what kind', pain: '0 to 10', start: 'when', sym: 'what you felt', meds: 'what you took', relief: 'did it help', dis: 'did it stop you', stress: 'high or low', skip: 'did you eat', caf: 'coffee, tea, soda', alc: 'any drinks', prev: 'did you take it', water: 'a lot or a little', move: 'any, even a walk', period: 'yes or no', expo: 'light, smells, weather', food: 'chocolate, cheese, takeout' };
+const HINT = { sleep: 'hours last night', sq: 'good or bad', kind: 'any, and what kind', pain: '0 to 10', start: 'when', sym: 'what you felt', meds: 'what you took', relief: 'did it help', dis: 'did it stop you', stress: 'high or low', skip: 'did you eat', caf: 'coffee, tea, soda', alc: 'any drinks', prev: 'did you take it', water: 'a lot or a little', move: 'any, even a walk', period: 'yes or no', expo: 'light, smells, weather', food: 'chocolate, cheese, takeout' };
 let ticked = {};
 function drawList(extra) { // the checklist: ticks itself while she talks
   const v = full(vals(extra), dayD()), L = MJ.Q.filter(z => z.k.includes(kind) && (qs(v).includes(z) || known(z, v) && ['pain', 'start'].includes(z.id))), left = L.filter(z => !known(z, v)), open = left.filter(z => !sess.skip[z.id]), today = MJ.logDate(Date.now());

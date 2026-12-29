@@ -10,7 +10,7 @@ const call = async (body, pass, method = 'POST') => { const r = { h: {}, setHead
   sent = null; ok('wrong pass', (await call(B, 'nope')).c === 401 && !sent); ok('no pass', (await call(B)).c === 401 && !sent); ok('get', (await call(B, 'open%20sesame', 'GET')).c === 405);
   ok('empty', (await call({ kind: 'n', text: ' ' }, 'open%20sesame')).c === 400); ok('long', (await call({ kind: 'n', text: 'a'.repeat(6001) }, 'open%20sesame')).c === 413);
   reply = { ...blank('n'), kind: 'body', pain: 3, sym: ['dizzy', 'Jaw pain', 'made up'], meds: ['Reyvow'], relief: 'little', caf: 0, skip: 'yes', stress: 'high', food: ['none'], other_sym: ['ear <b>ringing'], urgent: ['numb', 'zzz'], sleep: 7 };
-  let r = await call(B, 'open%20sesame'); ok('200', r.c === 200); ok('values', JSON.stringify(r.j.v) === JSON.stringify({ kind: 'body', pain: 3, sym: ['dizzy', 'Jaw pain'], meds: ['Reyvow'], relief: 1, skip: 1, stress: 3, caf: 0, food: [] })); if (bad) console.log(r.j);
+  let r = await call(B, 'open%20sesame'); ok('200', r.c === 200); ok('values', JSON.stringify(r.j.v) === JSON.stringify({ kind: 'body', pain: 3, sym: ['dizzy', 'Jaw pain'], meds: ['Reyvow'], relief: 1, skip: 1, sleep: 7, stress: 3, caf: 0, food: [] })); if (bad) console.log(r.j);
   ok('urgent', r.j.urgent.join() === 'numb'); ok('other', r.j.otherSym[0] === 'ear b>ringing' || !/[<>]/.test(r.j.otherSym[0]));
   ok('model', sent.b.model === 'claude-haiku-5-5' && sent.b.thinking.type === 'adaptive' && !('temperature' in sent.b)); ok('key only in header', !JSON.stringify(sent.b).includes('"k"') && !JSON.stringify(r.j).includes('sesame'));
   const s = sent.b.output_config.format.schema; ok('schema', s.required.length === Object.keys(s.properties).length && s.additionalProperties === false);
