@@ -40,7 +40,11 @@ input,textarea,select{background:var(--pan);border:1px solid var(--line);border-
 #ask{background:var(--pan);border-radius:18px;padding:18px;margin-top:16px}#ask h2{margin-bottom:14px}#ask .row{margin-bottom:12px}
 #ask .num .b{padding:9px 0;width:48px}
 #ask .oth{flex-wrap:nowrap}#ask .oth input{flex:1;background:var(--bg)}
-#got{margin-top:22px}.pill{background:transparent;border:1px solid var(--line);border-radius:12px;padding:6px 12px;text-align:left;font-size:15px;line-height:1.3}.pill b{display:block;font-weight:400;font-size:13px;color:var(--dim)}
+#sec{display:flex;flex-direction:column}#lead{text-align:center;font-size:19px;line-height:1.35;margin:4px 0 14px;text-wrap:balance}#live{text-align:center;font-size:18px;line-height:1.4}#live:not(:empty){margin-bottom:14px}#miss{margin-bottom:12px;text-align:center}
+#ask{margin:4px 0 16px}#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.it{display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px;line-height:1.3;color:var(--dim)}.it i{flex:none;width:22px;height:22px;border:2px solid var(--line);border-radius:7px;font-style:normal;font-weight:600;line-height:18px;text-align:center;color:var(--on)}.it b{display:block;font-weight:500;color:var(--ink)}.it.yes{color:var(--peach)}.it.yes i{background:var(--peach);border-color:var(--peach)}.it.new{animation:tick .7s}
+@keyframes tick{0%{background:#f2b48a55}}
+#foot{margin:20px 0 4px}#say{margin-top:16px}#end{margin-top:12px}.typed #say{order:-1;margin:0 0 16px}.typed #red,.typed #gap,.typed #nomic,.typed #lead{order:-2}
 </style>
 <main>
 <div id="v-check">
@@ -50,16 +54,18 @@ input,textarea,select{background:var(--pan);border:1px solid var(--line);border-
   <div id="seg"><button id="k-m">Morning</button><button id="k-a">Right now</button><button id="k-n">Night</button></div>
   <button id="disc"><svg id="icm" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg id="ick" hidden width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg><span id="dtxt">Tap and talk</span></button>
  </div><svg class="hill" viewBox="0 0 400 74" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q90 8 190 36T400 22V74H0Z" fill="#2f1b23"/><path d="M0 56Q120 30 240 54T400 46V74H0Z" fill="#24161c"/></svg></div>
- <section class="w" style="padding-top:12px">
+ <section class="w" id="sec" style="padding-top:12px">
   <div id="red" role="alert" hidden><div id="redm"><b>This could be an emergency.</b> New or sudden weakness, numbness, a drooping face, trouble speaking or seeing, fainting, chest pain, trouble breathing, a stiff neck with fever, or the worst headache ever needs help right now.<a class="call" href="tel:911">Call 911</a></div><div id="redc" hidden><b>I'm sorry it's this hard right now.</b> If you might hurt yourself or don't want to be alive, please talk to someone now. You can call or text 988, day or night. If you're in danger, call 911.<a class="call" href="tel:988">Call 988</a><a class="call" href="sms:988">Text 988</a></div><button id="redok">A doctor has told me this is my usual migraine</button></div>
   <div id="gap" class="row" hidden><span id="gapt"></span><button class="b" id="gapy">Fill it in</button><button class="lk" id="gapn">Not now</button></div>
   <p id="nomic" class="sm" hidden style="text-align:center;margin-bottom:8px">This app can't use the microphone directly. To talk, tap the box below, then the microphone key on your keyboard.</p>
-  <p id="live" class="sm" aria-live="polite" style="text-align:center;min-height:24px"></p>
-  <div id="new" class="row" aria-live="polite"></div>
-  <textarea id="say" rows="2" aria-label="What you said" placeholder=""></textarea>
+  <p id="lead"></p>
+  <p id="live" aria-live="off"></p>
+  <p id="miss" class="sm" hidden>I kept your words, but caught nothing to check off. Try again or tap a line below.</p>
   <div id="ask"></div>
-  <div id="got"><h3 id="goth"></h3><div class="row" id="pills" style="margin-top:10px"></div></div>
-  <p class="sm" style="margin-top:16px"><span id="stat" aria-live="polite"></span> <span id="priv"></span></p>
+  <div id="list"></div>
+  <div id="foot"></div>
+  <textarea id="say" rows="2" aria-label="What you said" placeholder=""></textarea>
+  <p class="sm" id="end"><span id="stat" aria-live="polite"></span> <span id="aist" aria-live="polite"></span> <span id="priv"></span></p>
  </section>
 </div>
 
@@ -87,6 +93,7 @@ nav{position:fixed;inset:auto 0 0;background:#1b1015;border-top:1px solid var(--
  <label for="s-name">First name</label><input id="s-name" autocomplete="off">
  <label class="ck"><input type="checkbox" id="s-period"> Ask about periods</label>
  <label class="ck" id="l-aloud"><input type="checkbox" id="s-aloud"> Read questions aloud and listen for the answer</label>
+ <div id="smart"><h2>Smart reading</h2><p class="sm">Claude, an AI, reads each check-in, so rambling works much better. When it is on, the words of the check-in are sent to Anthropic, the company that runs Claude, which normally deletes them within 30 days. Your saved journal stays on this phone.</p><input id="aip" type="password" autocomplete="off" placeholder="Passcode" aria-label="Passcode for smart reading" style="margin-top:10px"><button class="b go" id="aib" style="margin-top:10px">Turn on</button><p class="sm" id="aim" aria-live="polite" style="margin-top:8px"></p></div>
  <h2>Your medicines</h2><p class="sm">Add each one so the app knows it by name. The type sets the overuse limit; a pharmacist can say which it is.</p><div id="medrows"></div><button class="b" id="medadd" style="margin-top:10px">Add a medicine</button>
  <div id="ownbox" hidden><h2>Buttons you added</h2><p class="sm">Tap one to remove it. Past answers stay.</p><div class="row" id="ownrows" style="margin-top:10px"></div></div>
  <h2>Reminders</h2><p class="sm">Adds two repeating alerts to the phone's calendar.</p>

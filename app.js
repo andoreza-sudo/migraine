@@ -44,14 +44,14 @@ if (SR && !framed) mic = { // short sessions that restart: Android Chrome repeat
   },
   stop() { this.want = false; if (this.r) this.r.stop(); }
 };
-function setLive(x) { live = x; $('disc').classList.toggle('live', x); $('dtxt').textContent = x ? 'Listening. Tap to stop' : mic ? 'Tap and talk' : 'Tap to type'; $('icm').hidden = !mic; $('ick').hidden = !!mic; $('nomic').hidden = !!mic; $('disc').style.fontSize = x ? '13px' : ''; }
+function setLive(x) { live = x; $('lead').hidden = x || !!$('say').value; $('say').hidden = x; if (x) $('foot').innerHTML = ''; $('disc').classList.toggle('live', x); $('dtxt').textContent = x ? 'Listening. Tap to stop' : mic ? 'Tap and talk' : 'Tap to type'; $('icm').hidden = !mic; $('ick').hidden = !!mic; $('nomic').hidden = !!mic; $('disc').style.fontSize = x ? '13px' : ''; }
 function listen() {
   if (!mic) { $('say').focus(); return; }
-  const h = { part: t => { $('live').textContent = t; }, fin: heard, end: () => { setLive(false); if (!/blocked|internet/.test($('live').textContent)) $('live').textContent = ''; aloud(); }, err: e => { setLive(false); $('live').textContent = e === 'network' ? 'Voice needs an internet connection. You can type instead.' : 'The microphone is blocked. Allow it in the browser settings, or type instead.'; } };
+  sess.miss = 0; const h = { part: t => { $('live').textContent = said = t; pt = pt || setTimeout(() => { pt = 0; if (live) drawList(said); }, 150); }, fin: heard, end: () => { clearTimeout(pt); pt = 0; setLive(false); drawCheck(); read(true); if (!/blocked|internet/.test($('live').textContent)) $('live').textContent = ''; aloud(); }, err: e => { setLive(false); $('live').textContent = e === 'network' ? 'Voice needs an internet connection. You can type instead.' : 'The microphone is blocked. Allow it in the browser settings, or type instead.'; } };
   $('live').textContent = ''; let p; try { p = mic.start(h); } catch (e) { p = Promise.reject(e); } setLive(true);
   Promise.resolve(p).catch(() => { setLive(false); $('live').textContent = "The microphone didn't start. Type here, or use your keyboard's microphone key."; });
 }
-let spoken = '';
+let spoken = '', said = '', pt = 0;
 function aloud() { // hands-free: ask the next question, then listen
   if (!set.aloud || !mic || framed || !self.speechSynthesis || view !== 'check' || !sess.touched) return;
   const q = current(); if (!q || spoken === q.id) return; spoken = q.id;
@@ -69,14 +69,16 @@ function pickKind() { // night after 5, morning before noon; in between, or whil
 }
 function open(k) {
   kind = k; const r = recs[date] && recs[date][k] || {}, { text = '', t, sk = [], fx = [], ...v } = r;
-  sess = { base: cp(v), old: text, fx: [...fx], man: {}, skip: Object.fromEntries(sk.map(x => [x, 1])), cur: null, touched: false, got: [] }; spoken = ''; $('say').value = text; $('red').hidden = true; $('live').textContent = ''; drawCheck();
+  sess = { base: cp(v), old: text, fx: [...fx], man: {}, skip: Object.fromEntries(sk.map(x => [x, 1])), cur: null, touched: false, warned: {} }; spoken = ''; $('say').value = text; $('red').hidden = true; $('live').textContent = ''; aiNote(''); ticked = {}; drawCheck();
 }
 const fresh = () => { const s = $('say').value; return s.startsWith(sess.old) ? s.slice(sess.old.length) : s; }; // only read new words, so old fixes stay fixed
-function vals() {
-  const f = fresh(), p = MJ.parse(f, kind, set.meds, date < MJ.logDate(Date.now())), v = { ...sess.base }, held = k => sess.fx.includes(k) && !(k in sess.man);
-  for (const k in p) if (!held(k)) v[k] = Array.isArray(p[k]) && Array.isArray(v[k]) ? [...new Set([...v[k], ...p[k]])] : p[k];
-  if (kind === 'a' && p.pain != null && sess.base.pain != null && !held('pain')) v.pain = Math.max(p.pain, sess.base.pain); // easing later must not erase the worst
-  for (const q of ['sym', 'expo', 'food']) for (const k of set.own[q] || []) if (!held(q) && MJ.said(f, k)) v[q] = [...new Set([...(v[q] || []), k])]; // things she added herself, heard by name
+function vals(extra) {
+  const f = fresh(), ai = sess.ai && f.startsWith(sess.ai.text) ? sess.ai : null, rest = (ai ? f.slice(ai.text.length) : f) + (extra ? '. ' + extra : ''), v = { ...sess.base }, held = k => sess.fx.includes(k) && !(k in sess.man);
+  const put = p => { for (const k in p) if (!held(k)) v[k] = Array.isArray(p[k]) && Array.isArray(v[k]) ? [...new Set([...v[k], ...p[k]])] : p[k]; };
+  if (ai) put(ai.v); const p = MJ.parse(rest, kind, set.meds, date < MJ.logDate(Date.now())); put(p);
+  const pain = p.pain != null ? p.pain : ai && ai.v.pain;
+  if (kind === 'a' && pain != null && sess.base.pain != null && !held('pain')) v.pain = Math.max(pain, sess.base.pain); // easing later must not erase the worst
+  for (const q of ['sym', 'expo', 'food']) for (const k of set.own[q] || []) if (!held(q) && MJ.said(rest, k)) v[q] = [...new Set([...(v[q] || []), k])]; // things she added herself, heard by name
   Object.assign(v, sess.man); return v;
 }
 const dayD = () => recs[date] ? MJ.merge({ ...recs[date], [kind]: undefined }) : null; // what the other check-ins already said
@@ -84,20 +86,59 @@ const CARRY = ['kind', 'pain', 'start', 'meds', 'relief', 'skip'];
 const full = (v, D) => { const o = { ...v }; if (D && kind === 'n') for (const k of CARRY) if (o[k] == null && D[k] != null && !(k === 'kind' && D.kind === 'none') && !(k === 'meds' && !D.meds.length)) o[k] = D[k]; return o; }; // night never re-asks what the day already told us
 const qs = v => MJ.questions(kind, v, dayD(), set);
 const known = (q, v) => v[q.id] != null;
-function current() { const v = full(vals(), dayD()), L = qs(v); return sess.cur && L.find(q => q.id === sess.cur) || L.find(q => !known(q, v) && !sess.skip[q.id]); }
+const unsure = v => v.kind == null && !sess.skip.kind && !!(v.pain || v.meds && v.meds.length || v.sym && v.sym.length); // counts as a migraine or not? worth one question
+function current() { // no question unless she taps a line, asks for them, or we need the one that matters
+  const v = full(vals(), dayD()), L = qs(v), open = sess.cur && MJ.Q.find(q => q.id === sess.cur); if (open) return open;
+  if (sess.step || set.aloud && sess.touched) return L.find(q => !known(q, v) && !sess.skip[q.id]);
+  return !live && sess.touched && unsure(v) ? L.find(q => q.id === 'kind') : undefined;
+}
 function keep() { const r = recs[date] = recs[date] || { d: date }; r[kind] = { ...vals(), text: $('say').value.trim(), sk: Object.keys(sess.skip), fx: [...new Set([...sess.fx, ...Object.keys(sess.man)])], t: kind === 'a' ? Date.now() : r[kind] && r[kind].t || Date.now() }; sess.touched = true; saveDay(date); }
-let kt; const later = () => { clearTimeout(kt); kt = setTimeout(() => { kt = 0; keep(); }, 500); };
+let kt, tt; const later = () => { clearTimeout(kt); kt = setTimeout(() => { kt = 0; keep(); }, 500); };
 function flush() { if (kt) { clearTimeout(kt); kt = 0; keep(); } }
 function heard(t) {
-  t = t.trim(); if (!t) return; const q = current(), a = q && MJ.answer(t, q, set.meds), was = full(vals(), dayD()), s = $('say').value.trim();
+  said = ''; t = t.trim(); if (!t) return; const q = current(), a = q && MJ.answer(t, q, set.meds), was = full(vals(), dayD()), s = $('say').value.trim();
   $('say').value = s + (s ? /[.!?]$/.test(s) ? ' ' : '. ' : '') + t; // the full stop keeps one breath from changing the meaning of the next
   if (a !== undefined) { sess.man[q.id] = a; if (sess.cur === q.id) sess.cur = null; }
-  const v = full(vals(), dayD()); sess.got = Object.keys(v).filter(k => k !== 'note' && v[k] != null && JSON.stringify(v[k]) !== JSON.stringify(was[k])); sess.miss = !flag(t) && !sess.got.length;
-  keep(); drawCheck();
+  const v = full(vals(), dayD()); sess.miss = !flag(t) && !pass && JSON.stringify(v) === JSON.stringify(was);
+  keep(); drawCheck(); read(false);
 }
 const alarm = c => { $('red').hidden = false; $('redm').hidden = c; $('redc').hidden = !c; $('redok').textContent = c ? 'Close' : 'A doctor has told me this is my usual migraine'; $('red').scrollIntoView({ block: 'center' }); };
 const AURA = ['numb', 'speech', 'vision']; // only these can be waved off, one sign at a time; anything else always warns again
-const flag = t => { const f = MJ.redFlag(t).filter(x => !(sess.okd || []).includes(x)); if (f.length) { sess.red = f; alarm(f.includes('crisis')); } return f.length; };
+const flag = t => { const f = MJ.redFlag(t).filter(x => !(sess.okd || []).includes(x)); if (f.length) { sess.red = f; f.forEach(x => sess.warned[x] = 1); alarm(f.includes('crisis')); } return f.length; };
+
+/* ---------- smart reading: Claude, through our own /api/read ---------- */
+const PK = 'mj-pass'; let pass = ''; try { pass = !framed && localStorage.getItem(PK) || ''; } catch {}
+let busyAI = 0, again = 0, lastAI = 0, rt; const WHY = { passcode: 'The passcode is wrong.', setup: 'The key and passcode are not set up in Vercel yet.', key: 'Claude did not accept the API key.', credit: 'The Claude account is out of credit.', busy: 'Claude is busy. Try again in a minute.', off: 'No connection.' };
+async function ask(body, code) {
+  const c = new AbortController(), k = setTimeout(() => c.abort(), 25000);
+  try { const r = await fetch('api/read', { method: 'POST', signal: c.signal, headers: { 'content-type': 'application/json', 'x-pass': encodeURIComponent(code) }, body: JSON.stringify(body) }), j = await r.json().catch(() => ({})); return r.ok && j.v ? j : { error: j.error || 'ai' }; } catch { return { error: 'off' }; } finally { clearTimeout(k); }
+}
+const aiNote = t => { $('aist').textContent = t; };
+async function read(final) { // live every 6 seconds at most, then once more, carefully, when she stops
+  clearTimeout(rt); if (!pass) return; const text = fresh(); if (text.trim().length < 6) return;
+  if (sess.ai && sess.ai.text === text && (sess.ai.final || !final)) return;
+  if (busyAI) { again = Math.max(again, final ? 2 : 1); return; }
+  const gap = 6000 - (Date.now() - lastAI); if (!final && gap > 0) { rt = setTimeout(() => read(false), gap); return; }
+  busyAI = 1; lastAI = Date.now(); const s = sess, d = date, k = kind, whole = $('say').value.trim(); if (final) aiNote('Reading it over…');
+  const j = await ask({ kind: k, text, final, back: d < MJ.logDate(Date.now()), own: set.own, meds: set.meds.filter(m => m.cls !== 'p' && m.name).map(m => m.name), prev: set.meds.filter(m => m.cls === 'p' && m.name).map(m => m.name) }, pass);
+  busyAI = 0; const more = again; again = 0;
+  if (j.error) { if (s === sess) { aiNote(final ? (WHY[j.error] || 'Claude did not answer.') + ' Using the simple reader for now.' : ''); } }
+  else {
+    if (final) learn(j);
+    if (s === sess) {
+      if (fresh().startsWith(text)) { sess.ai = { text, v: j.v, final }; keep(); const f = j.urgent.filter(x => !sess.warned[x]); drawCheck(); if (f.length) { sess.red = f; f.forEach(x => sess.warned[x] = 1); alarm(f.includes('crisis')); } }
+      aiNote(final ? 'Checked by Claude.' : '');
+    } else if (final && recs[d] && recs[d][k] && recs[d][k].text === whole) { // she has moved on: finish that entry quietly, but never touch what she fixed by hand
+      const e = recs[d][k], hand = e.fx || []; for (const x in j.v) if (!hand.includes(x)) e[x] = Array.isArray(j.v[x]) && Array.isArray(s.base[x]) ? [...new Set([...s.base[x], ...j.v[x]])] : j.v[x]; saveDay(d); if (view !== 'check') show(view);
+    }
+  }
+  if (more && s === sess) read(more === 2);
+}
+function learn(j) { // new names become buttons, so they are tracked from now on
+  let n = 0; for (const x of j.otherSym) { const t = x[0].toUpperCase() + x.slice(1), hit = MJ.SYM.find(y => y[1].toLowerCase() === t.toLowerCase()), o = (set.own.sym || []).find(y => y.toLowerCase() === t.toLowerCase()); if (t.length > 40) continue; if (!hit && !o) { set.own = { ...set.own, sym: [...(set.own.sym || []), t] }; n++; } j.v.sym = [...new Set([...(j.v.sym || []), hit ? hit[0] : o || t])]; }
+  for (const x of j.otherMeds) { const t = x[0].toUpperCase() + x.slice(1), o = set.meds.find(m => m.name.toLowerCase() === t.toLowerCase()); if (o && o.cls === 'p') continue; if (!o) { set.meds.push({ name: t, cls: 's' }); sess.medask = t; n++; } j.v.meds = [...new Set([...(j.v.meds || []), o ? o.name : t])]; }
+  if (n) saveSet();
+}
 const showV = (q, v) => { const x = v[q.id]; if (x === 'other') return v.note && v.note[q.id] || 'Something else'; if (q.t === 'multi') { const o = optsOf(q); return x.length ? x.map(k => (o.find(y => y[0] === k) || [k, k])[1]).join(', ') : 'None'; } if (q.t === 'num') return x + (q.u && !(x === 1 && q.u === ' drinks') ? q.u : q.u ? ' drink' : ''); return (q.o.find(y => y[0] === x) || [x, x])[1]; };
 const nice = (d, o) => { const [y, m, x] = d.split('-').map(Number); return new Date(y, m - 1, x).toLocaleDateString('en-US', o || { weekday: 'long', month: 'short', day: 'numeric' }); };
 const pill = (z, v) => `<button class="pill" data-q="${z.id}"><b>${esc(z.s)}</b>${esc(showV(z, v))}</button>`;
@@ -108,22 +149,36 @@ function drawCheck() {
   $('sky').className = kind === 'n' ? 'n' : ''; $('dlab').textContent = date === today ? 'Today, ' + nice(date, { month: 'short', day: 'numeric' }) : nice(date); $('dnext').disabled = date >= today; $('dnext').style.opacity = date >= today ? .3 : 1;
   $('hi').textContent = date < today ? { m: nice(date, { weekday: 'long' }) + ' morning', n: 'How was ' + nice(date, { weekday: 'long' }) + '?', a: nice(date, { weekday: 'long' }) + "'s attack" }[kind] : { m: 'Good morning' + n, n: 'How was today' + n + '?', a: 'What is happening' + n + '?' }[kind];
   for (const k of 'mna') { $('k-' + k).className = k === kind ? 'on' : ''; $('k-' + k).setAttribute('aria-pressed', k === kind); }
-  $('say').placeholder = { m: '"Slept six hours, stiff neck, no headache."', n: '"Dizzy, no headache. Took Advil. Skipped lunch."', a: '"Pain is a seven, light hurts, took Advil."' }[kind]; grow();
-  $('gap').hidden = !(date === today && recs[yd] === undefined ? Object.keys(recs).some(d => d < yd) : date === today && recs[yd] && !recs[yd].n) || sess.gapok || kind === 'a'; $('gapt').textContent = recs[yd] ? "Last night's check-in is missing." : 'Yesterday is missing.';
-  setLive(live);
-  const by = sess.got.map(k => MJ.Q.find(z => z.id === k)).filter(z => z && known(z, v)); $('new').innerHTML = by.length ? `<span class="sm">Got it. Tap anything that's wrong.</span>` + by.map(z => pill(z, v)).join('') : sess.miss ? '<span class="sm">I kept your words, but nothing I can chart. The question below will help.</span>' : '';
-  $('priv').textContent = framed ? 'Private to this Claude account.' : 'Kept only on this phone.';
+  $('lead').textContent = date < today ? 'Tell me what you remember, in any order.' : { m: 'Tell me about last night and this morning, in any order.', n: 'Tell me about your day, in any order.', a: 'Just talk. Tell me what you feel.' }[kind]; 
+  $('say').placeholder = mic ? 'Or type here' : { m: '"Slept six hours, stiff neck, no headache."', n: '"Dizzy, no headache. Took Advil. Skipped lunch."', a: '"Pain is a seven, light hurts, took Advil."' }[kind]; grow(); $('sec').className = 'w' + (mic ? '' : ' typed');
+  $('gap').hidden = !(date === today && recs[yd] === undefined ? Object.keys(recs).some(d => d < yd) : date === today && recs[yd] && !recs[yd].n) || sess.gapok || kind === 'a' || live || sess.touched; $('gapt').textContent = recs[yd] ? "Last night's check-in is missing." : 'Yesterday is missing.';
+  setLive(live); $('miss').hidden = !sess.miss || live;
+  $('priv').textContent = framed ? 'Private to this Claude account.' : 'Your journal is kept only on this phone.';
+  const card = sess.medask || q; $('ask').hidden = !card;
   if (sess.medask) { $('ask').innerHTML = `<h2>What kind of medicine is ${esc(sess.medask)}?</h2><p class="sm" style="margin-bottom:12px">It decides how many days a month are safe. The box or a pharmacist can tell you.</p><div class="row">${CLS.map((c, i) => `<button class="b" data-cls="${i}">${c[1]}</button>`).join('')}</div>`; }
   else if (q) {
     const o = optsOf(q), x = v[q.id], on = y => q.t === 'multi' ? !!(x && x.includes(y[0])) : x === y[0], lim = sess.more === q.id ? 99 : q.id === 'meds' ? Math.max(6, set.meds.length) : q.id === 'sym' ? 8 + (set.own.sym || []).length : 99, sh = o.map((y, i) => [y, i]).filter(([y, i]) => i < lim || on(y)), left = L.filter(z => !known(z, v) && !sess.skip[z.id]).length, was = $('oth'), draft = was && was.dataset.q === q.id ? [was.value, document.activeElement === was] : [x === 'other' && v.note ? v.note[q.id] || '' : '', false], yn = q.o && q.o.length === 2;
-    $('ask').innerHTML = `<h2>${esc(ques(q))}</h2><div class="row ${q.t === 'num' ? 'num' : ''}">${q.t === 'multi' ? `<button class="b ${x && !x.length ? 'on' : ''}" data-none="1">${sess.sure ? 'Tap again to clear all' : 'None'}</button>` : ''}${sh.map(([y, i]) => `<button class="b ${on(y) ? 'on' : ''}" data-i="${i}" aria-pressed="${on(y)}">${esc(y[1])}</button>`).join('')}${sh.length < o.length ? '<button class="b" data-more="1">More</button>' : ''}</div>${yn ? '' : `<div class="row oth"><input id="oth" data-q="${q.id}" autocomplete="off" maxlength="600" ${q.t === 'num' ? 'inputmode="decimal"' : ''} aria-label="Something else" placeholder="${q.t === 'num' ? 'Another number' : 'Something else'}"><button class="b" data-oth="1">Add</button></div>`}<p id="err" role="alert"></p><div class="row">${q.t === 'multi' ? '<button class="b go" data-done="1">Done</button>' : ''}<button class="lk" data-skip="1">${sess.cur ? 'Close' : 'Skip'}</button>${q.id === 'period' ? '<button class="lk" data-noper="1">Never ask this</button>' : ''}${sess.cur ? known(q, vals()) ? '<button class="lk" data-clear="1">Clear answer</button>' : '' : `<button class="lk" data-fin="1" style="margin-left:auto">That's all (${left} left)</button>`}</div>`;
+    $('ask').innerHTML = `<h2>${esc(ques(q))}</h2><div class="row ${q.t === 'num' ? 'num' : ''}">${q.t === 'multi' ? `<button class="b ${x && !x.length ? 'on' : ''}" data-none="1">${sess.sure ? 'Tap again to clear all' : 'None'}</button>` : ''}${sh.map(([y, i]) => `<button class="b ${on(y) ? 'on' : ''}" data-i="${i}" aria-pressed="${on(y)}">${esc(y[1])}</button>`).join('')}${sh.length < o.length ? '<button class="b" data-more="1">More</button>' : ''}</div>${yn ? '' : `<div class="row oth"><input id="oth" data-q="${q.id}" autocomplete="off" maxlength="600" ${q.t === 'num' ? 'inputmode="decimal"' : ''} aria-label="Something else" placeholder="${q.t === 'num' ? 'Another number' : 'Something else'}"><button class="b" data-oth="1">Add</button></div>`}<p id="err" role="alert"></p><div class="row">${q.t === 'multi' ? '<button class="b go" data-done="1">Done</button>' : ''}<button class="lk" data-skip="1">${sess.cur ? 'Close' : 'Skip'}</button>${q.id === 'period' ? '<button class="lk" data-noper="1">Never ask this</button>' : ''}${sess.cur ? known(q, vals()) ? '<button class="lk" data-clear="1">Clear answer</button>' : '' : sess.step ? `<button class="lk" data-fin="1" style="margin-left:auto">That's all (${left} left)</button>` : ''}</div>`;
     if ($('oth')) { $('oth').value = draft[0]; if (draft[1]) $('oth').focus(); }
-  } else {
-    const D = MJ.range(recs, today, 30), c = D.filter(z => z.att).length, lg = D.filter(z => z.any).length, sk = L.filter(z => !known(z, v)).length;
-    $('ask').innerHTML = `<h2>${sk ? 'Saved.' : 'All done.'} ${date < today ? 'Thanks for catching up.' : kind === 'n' ? 'Sleep well.' : kind === 'm' ? 'Have a gentle day.' : 'Go and rest.'}</h2><p class="sm">${lg} of the last 30 days logged, ${c} with a migraine.</p>${sk ? `<button class="b" data-back="1" style="margin-top:12px">Answer the ${sk} skipped</button>` : ''}`;
   }
-  const kn = MJ.Q.filter(z => z.k.includes(kind) && known(z, v) && (L.includes(z) || z.id === 'pain' || z.id === 'start')); $('goth').textContent = kn.length ? 'Your answers. Tap to change.' : ''; $('pills').innerHTML = kn.map(z => pill(z, v)).join('');
+  drawList();
 }
+const HINT = { sleep: 'how many hours', sq: 'good or bad', kind: 'any, and what kind', pain: '0 to 10', start: 'when', sym: 'what you felt', meds: 'what you took', relief: 'did it help', dis: 'did it stop you', stress: 'high or low', skip: 'did you eat', caf: 'coffee, tea, soda', alc: 'any drinks', prev: 'did you take it', water: 'a lot or a little', move: 'any, even a walk', period: 'yes or no', expo: 'light, smells, weather', food: 'chocolate, cheese, takeout' };
+let ticked = {};
+function drawList(extra) { // the checklist: ticks itself while she talks
+  const v = full(vals(extra), dayD()), L = MJ.Q.filter(z => z.k.includes(kind) && (qs(v).includes(z) || known(z, v) && ['pain', 'start'].includes(z.id))), left = L.filter(z => !known(z, v)), open = left.filter(z => !sess.skip[z.id]), today = MJ.logDate(Date.now());
+  $('list').innerHTML = L.map(z => { const k = known(z, v), nw = k && !ticked[z.id]; return `<button class="it ${k ? 'yes' : ''} ${nw && live ? 'new' : ''}" data-q="${z.id}"><i aria-hidden="true">${k ? '✓' : ''}</i><span><b>${esc(z.s)}</b>${k ? esc(showV(z, v)) : HINT[z.id]}</span></button>`; }).join('');
+  ticked = Object.fromEntries(L.filter(z => known(z, v)).map(z => [z.id, 1]));
+  let h = ''; if (!live && !sess.cur && !sess.medask && !sess.step) {
+    if (!sess.touched && open.length === L.length) h = '<button class="lk" data-step="1">Rather tap than talk? Ask me one at a time</button>';
+    else if (open.length) h = `<h2>${open.length === 1 ? '1 thing' : open.length + ' things'} you didn't mention</h2><div class="row" style="margin-top:12px"><button class="b go" data-fin="1">That's all</button><button class="b" data-step="1">Ask me</button><span class="sm">or tap the circle and keep talking</span></div>`;
+    else { const D = MJ.range(recs, today, 30); h = `<h2>${date < today ? 'Thanks for catching up.' : kind === 'n' ? 'All saved. Sleep well.' : kind === 'm' ? 'All saved. Have a gentle day.' : 'All saved. Go and rest.'}</h2><p class="sm">${D.filter(z => z.any).length} of the last 30 days logged, ${D.filter(z => z.att).length} with a migraine.</p>`; }
+  }
+  $('foot').innerHTML = h;
+}
+$('list').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (live) { mic.stop(); setLive(false); } sess.cur = b.dataset.q; sess.sure = 0; drawCheck(); $('ask').scrollIntoView({ block: 'center' }); };
+$('foot').onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.step) { sess.step = 1; sess.skip = {}; } else finish(); drawCheck(); if (b.dataset.step) $('ask').scrollIntoView({ block: 'center' }); };
+function finish() { const v = full(vals(), dayD()); for (const z of qs(v)) if (!known(z, v) && !(z.id === 'kind' && unsure(v))) sess.skip[z.id] = 1; sess.step = 0; keep(); }
 const err = m => { $('err').textContent = m; $('oth').focus(); };
 function other(q) { // an answer none of the buttons cover
   const x = $('oth').value.trim().replace(/\s+/g, ' '); if (!x) return $('oth').focus();
@@ -141,13 +196,12 @@ function other(q) { // an answer none of the buttons cover
 $('ask').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'oth') { e.preventDefault(); const q = current(); if (q) other(q); } });
 $('ask').onclick = e => {
   const b = e.target.closest('button'); if (!b) return; const D = b.dataset, v = full(vals(), dayD());
-  if (D.back) { sess.skip = {}; keep(); return drawCheck(); }
   if (D.cls) { const m = set.meds.find(z => z.name === sess.medask); if (m) m.cls = CLS[+D.cls][0]; sess.medask = null; saveSet(); return drawCheck(); }
   const q = current(); if (!q) return; const sure = sess.sure; sess.sure = 0;
   if (D.noper) { set.period = 0; saveSet(); return drawCheck(); }
   if (D.oth) return other(q);
   if (D.more) { sess.more = q.id; return drawCheck(); }
-  if (D.fin) { for (const z of qs(v)) if (!known(z, v) && !(z.id === 'kind' && (v.pain || v.meds && v.meds.length || v.sym && v.sym.length))) sess.skip[z.id] = 1; keep(); return drawCheck(); }
+  if (D.fin) { finish(); return drawCheck(); }
   if (D.skip) { if (sess.cur) { sess.cur = null; if (!known(q, v)) sess.skip[q.id] = 1; } else sess.skip[q.id] = 1; keep(); return drawCheck(); }
   if (D.clear) { sess.man[q.id] = null; sess.cur = q.id; keep(); return drawCheck(); } // stays open, ready for the right answer
   if (D.done) { if ($('oth').value.trim()) { other(q); if (sess.medask || $('err') && $('err').textContent) return; } if (full(vals(), dayD())[q.id] == null) sess.man[q.id] = []; sess.cur = null; keep(); return drawCheck(); }
@@ -157,11 +211,10 @@ $('ask').onclick = e => {
   else { sess.man[q.id] = x; sess.cur = null; }
   keep(); drawCheck();
 };
-$('new').onclick = $('pills').onclick = e => { const b = e.target.closest('button'); if (b) { sess.cur = b.dataset.q; sess.sure = 0; drawCheck(); $('ask').scrollIntoView({ block: 'center' }); } };
-$('say').oninput = () => { sess.touched = true; sess.got = []; sess.miss = 0; { const n = MJ.redFlag($('say').value).join(); if (n !== sess.seen) { sess.seen = n; flag($('say').value); } } drawCheck(); later(); };
-$('disc').onclick = () => { if (live) { mic.stop(); setLive(false); } else { if (self.speechSynthesis) speechSynthesis.cancel(); spoken = ''; listen(); } };
+$('say').oninput = () => { sess.touched = true; sess.miss = 0; clearTimeout(tt); tt = setTimeout(() => read(true), 1800); { const n = MJ.redFlag($('say').value).join(); if (n !== sess.seen) { sess.seen = n; flag($('say').value); } } drawCheck(); later(); };
+$('disc').onclick = () => { if (live) { mic.stop(); setLive(false); drawCheck(); } else { if (self.speechSynthesis) speechSynthesis.cancel(); spoken = ''; listen(); } };
 $('redok').onclick = () => { sess.okd = [...(sess.okd || []), ...(sess.red || []).filter(x => AURA.includes(x))]; $('red').hidden = true; };
-const go = (d, k) => { flush(); if (live) { mic.stop(); setLive(false); } date = d; open(k); };
+const go = (d, k) => { flush(); clearTimeout(tt); if (sess.touched) read(true); if (live) { mic.stop(); setLive(false); } date = d; open(k); };
 $('gapy').onclick = () => go(MJ.addDay(MJ.logDate(Date.now()), -1), 'n'); $('gapn').onclick = () => { sess.gapok = 1; drawCheck(); };
 $('dprev').onclick = () => go(MJ.addDay(date, -1), kind === 'a' ? 'n' : kind); $('dnext').onclick = () => { if (date < MJ.logDate(Date.now())) go(MJ.addDay(date, 1), kind); };
 for (const k of 'mna') $('k-' + k).onclick = () => go(date, k);
@@ -237,12 +290,19 @@ function drawRep() {
 /* ---------- settings ---------- */
 const CL = CLS.slice(0, 4), say = s => $('smsg').textContent = s;
 function drawSet() {
-  $('s-name').value = set.name; $('s-period').checked = !!set.period; $('s-aloud').checked = !!set.aloud; $('s-am').value = set.am; $('s-pm').value = set.pm; $('l-aloud').hidden = framed || !SR || !self.speechSynthesis; $('wx').hidden = framed || !navigator.geolocation; $('wxb').textContent = set.loc ? 'Turn off' : 'Turn on';
+  $('s-name').value = set.name; $('s-period').checked = !!set.period; $('s-aloud').checked = !!set.aloud; $('s-am').value = set.am; $('s-pm').value = set.pm; $('l-aloud').hidden = framed || !SR || !self.speechSynthesis; $('wx').hidden = framed || !navigator.geolocation; $('wxb').textContent = set.loc ? 'Turn off' : 'Turn on'; $('smart').hidden = framed; $('aib').textContent = pass ? 'Turn off' : 'Turn on'; $('aip').hidden = !!pass; $('aip').value = '';
   $('medrows').innerHTML = set.meds.map((m, i) => `<div class="mr"><input id="mn${i}" data-i="${i}" value="${esc(m.name)}" placeholder="Name" aria-label="Medicine name"><select id="mc${i}" data-i="${i}" aria-label="Type">${CL.map(c => `<option value="${c[0]}" ${c[0] === m.cls ? 'selected' : ''}>${c[1]}</option>`).join('')}</select><button data-x="${i}" aria-label="Remove">✕</button></div>`).join('');
   const O = ['sym', 'expo', 'food'].flatMap(q => (set.own[q] || []).map(k => [q, k])); $('ownbox').hidden = !O.length; $('ownrows').innerHTML = O.map(([q, k]) => `<button class="b" data-q="${q}" data-k="${esc(k)}">${esc(k)} ✕</button>`).join('');
-  $('where').textContent = framed ? (db ? 'The journal is kept on this device and in a private space in this Claude account.' : 'The journal is kept in this browser only right now. Save a backup now and then.') : 'The journal stays on this phone and nowhere else, so save a backup each month. While you talk, the browser may send your voice to its maker (Google or Apple) to turn it into text.';
+  $('where').textContent = framed ? (db ? 'The journal is kept on this device and in a private space in this Claude account.' : 'The journal is kept in this browser only right now. Save a backup now and then.') : 'The saved journal stays on this phone, so save a backup each month. While you talk, the browser may send your voice to its maker (Google or Apple) to turn it into text.';
 }
 $('s-name').onchange = e => { set.name = e.target.value.trim(); saveSet(); }; for (const k of ['period', 'aloud']) $('s-' + k).onchange = e => { set[k] = +e.target.checked; saveSet(); }; for (const k of ['am', 'pm']) $('s-' + k).onchange = e => { set[k] = e.target.value || set[k]; saveSet(); };
+$('aib').onclick = async () => {
+  if (pass) { pass = ''; try { localStorage.removeItem(PK); } catch {} drawSet(); $('aim').textContent = 'Off. Using the simple reader on this phone.'; return; }
+  const c = $('aip').value.trim(); if (!c) return $('aip').focus(); $('aim').textContent = 'Checking…'; $('aib').disabled = true;
+  const j = await ask({ kind: 'm', text: 'I slept seven hours', final: false }, c); $('aib').disabled = false;
+  if (j.error) { $('aim').textContent = WHY[j.error] || 'Claude did not answer. Try again in a minute.'; return; }
+  pass = c; try { localStorage.setItem(PK, c); } catch {} drawSet(); $('aim').textContent = 'On. Claude now reads each check-in.';
+};
 $('ownrows').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { q, k } = b.dataset; set.own = { ...set.own, [q]: set.own[q].filter(z => z !== k) }; saveSet(); drawSet(); };
 $('medadd').onclick = () => { set.meds.push({ name: '', cls: 't' }); drawSet(); $('mn' + (set.meds.length - 1)).focus(); };
 $('medrows').oninput = e => { const m = set.meds[+e.target.dataset.i]; if (e.target.tagName === 'SELECT') m.cls = e.target.value; else m.name = e.target.value.slice(0, 60); saveSet(); };
@@ -255,7 +315,7 @@ $('ics').onclick = async () => { if (await file('migraine-journal-reminders.ics'
 $('bak').onclick = () => file('migraine-journal-backup-' + MJ.ymd(new Date()) + '.json', JSON.stringify({ app: 'migraine-journal', recs, set }, null, 1), 'application/json');
 $('csv').onclick = () => { const K = ['d', 'kind', 'pain', 'start', 'sleep', 'sq', 'stress', 'skip', 'water', 'caf', 'alc', 'move', 'period', 'prev', 'dis', 'relief', 'drop', 'sym', 'meds', 'expo', 'food'], H = ['Date', 'Migraine', 'Pain 0-10', 'Started', 'Sleep hours', 'Sleep quality 1-3', 'Stress 1-3', 'Skipped meal', 'Water 1-3', 'Caffeine drinks', 'Alcohol drinks', 'Exercise', 'Period', 'Daily medicine taken', 'Disability 0-3', 'Relief 0-3', 'Pressure drop hPa', 'Symptoms', 'Rescue medicine', 'Around you', 'Food', 'Other answers', 'Own words'], c = x => { x = x == null ? '' : Array.isArray(x) ? x.join('; ') : String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }; file('migraine-journal.csv', '\ufeff' + [H.map(c).join(','), ...Object.keys(recs).sort().map(d => { const x = MJ.merge(recs[d]), r = recs[d]; return [...K.map(k => c(x[k])), c(Object.values(x.note || {})), c([r.m, r.a, r.n].filter(z => z && z.text).map(z => z.text).join(' | '))].join(','); })].join('\r\n'), 'text/csv'); };
 $('res').onclick = () => $('resf').click(); $('resf').onchange = async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (x.app !== 'migraine-journal') throw 0; let n = 0; for (const d in x.recs) if (/^\d{4}-\d\d-\d\d$/.test(d) && (!recs[d] || (x.recs[d].u || 0) > (recs[d].u || 0))) { recs[d] = { ...x.recs[d], u: Date.now() }; push(d, recs[d]); n++; } if (x.set) { const S = x.set, own = { ...set.own }; for (const q in S.own || {}) own[q] = [...new Set([...(own[q] || []), ...S.own[q]])]; set = { ...((S.u || 0) > set.u ? { ...set, ...S, er: set.er } : set), name: set.name || S.name || '', meds: set.meds.concat((S.meds || []).filter(m => !set.meds.some(z => z.name === m.name))), own }; saveSet(); } local(); open(kind); drawSet(); say(`Restored ${n} day${n === 1 ? '' : 's'}.`); } catch { say("That file isn't a journal backup."); } e.target.value = ''; };
-let arm = 0; $('del').onclick = async () => { if (Date.now() - arm > 6000) { arm = Date.now(); $('del').textContent = 'Tap again to erase every entry'; setTimeout(() => $('del').textContent = 'Erase everything', 6000); return; } arm = 0; const ids = Object.keys(recs); recs = {}; set = { ...set, name: '', meds: [], own: {}, loc: null, u: Date.now(), er: Date.now() }; local(); let bad = 0; if (db) for (const id of ids) try { await (chain[id] || 0); await db.doc('data/users/' + uid + '/' + id).delete(); } catch { bad++; } push('settings', set); open(kind); drawSet(); say(bad ? `Erased here, but ${bad} account copies could not be erased. Try again.` : 'Everything is erased.'); };
+let arm = 0; $('del').onclick = async () => { if (Date.now() - arm > 6000) { arm = Date.now(); $('del').textContent = 'Tap again to erase every entry'; setTimeout(() => $('del').textContent = 'Erase everything', 6000); return; } arm = 0; const ids = Object.keys(recs); recs = {}; set = { ...set, name: '', meds: [], own: {}, loc: null, u: Date.now(), er: Date.now() }; pass = ''; try { localStorage.removeItem(PK); } catch {} local(); let bad = 0; if (db) for (const id of ids) try { await (chain[id] || 0); await db.doc('data/users/' + uid + '/' + id).delete(); } catch { bad++; } push('settings', set); open(kind); drawSet(); say(bad ? `Erased here, but ${bad} account copies could not be erased. Try again.` : 'Everything is erased.'); };
 
 /* ---------- air pressure, only in her own installed copy ---------- */
 async function weather() {
@@ -268,7 +328,7 @@ $('wxb').onclick = () => { if (set.loc) { set.loc = null; saveSet(); drawSet(); 
 
 /* ---------- start ---------- */
 const TABS = [['check', 'Check in'], ['trend', 'Trends'], ['diary', 'Diary'], ['rep', 'Doctor'], ['set', 'Settings']];
-$('nav').innerHTML = TABS.map(t => `<button id="t-${t[0]}">${t[1]}</button>`).join(''); for (const [t] of TABS) $('t-' + t).onclick = () => { if (view === 'check') flush(); if (live) { mic.stop(); setLive(false); } if (view === 'check' && t !== 'check') open(kind); else if (view !== 'check' && t === 'check') open(kind); if (t !== 'trend') demo = false; show(t); scrollTo(0, 0); };
+$('nav').innerHTML = TABS.map(t => `<button id="t-${t[0]}">${t[1]}</button>`).join(''); for (const [t] of TABS) $('t-' + t).onclick = () => { if (view === 'check') { flush(); clearTimeout(tt); if (live) { mic.stop(); setLive(false); } if (sess.touched) read(true); } if (view === 'check' && t !== 'check') open(kind); else if (view !== 'check' && t === 'check') open(kind); if (t !== 'trend') demo = false; show(t); scrollTo(0, 0); };
 function show(t) { view = t; for (const [x] of TABS) { $('v-' + x).hidden = x !== t; $('t-' + x).className = x === t ? 'on' : ''; $('t-' + x).setAttribute('aria-current', x === t ? 'page' : 'false'); } ({ check: drawCheck, trend: drawTrend, diary: drawDiary, rep: drawRep, set: drawSet })[t](); }
 addEventListener('pagehide', flush); let hid = 0, seen = MJ.logDate(Date.now());
 document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); return flush(); } const t = MJ.logDate(Date.now()); if (view === 'check' && !live && date === seen && (t !== seen || pickKind() !== kind) && Date.now() - hid > 18e5) { date = t; open(pickKind()); } seen = t; weather(); });
