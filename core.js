@@ -22,6 +22,9 @@ const SYM = [
   ['crave', 'Cravings', /crav\w+/],
   ['mood', 'Irritable or low', /irritab\w*|cranky|moody|grumpy|feeling down|felt down|depress\w*|anxious|anxiety/],
   ['ache', 'Body aches', /body ache\w*|achy|ached? all over|(back|shoulders?|arms?|legs?|joints?) (hurt\w*|ache\w*|pain)/],
+  ['jaw', 'Sore jaw or teeth grinding', /jaws?(?:'?s| was| is| feels| felt)?( really| very| all| so| a little)? ?(sore|hurt\w*|ache\w*|achy|aching|tight\w*|pain\w*|clench\w*|stiff\w*|killing)|(sore|tight|achy|stiff|clenched) jaw|(clench\w*|grind\w*|ground) (my )?(teeth|jaw)|teeth (are |were )?(hurt\w*|sore|ache\w*|grinding)/],
+  ['dry', 'Dry mouth', /(mouth|throat)(?:'?s| was| is| feels| felt)?( really| very| all| so| super)? ?dry|dry mouth|cotton mouth|mouth (like|full of) (cotton|sand)/],
+  ['snore', 'Snoring or gasping', /snor(?:e|ed|es|ing)\b|(woke up |woke |wake up )(gasping|choking)|gasping for (air|breath)|stopped breathing/],
   ['temp', 'Chills or hot flushes', /chills|shiver\w*|freezing|hot flash\w*|sweat\w*|clammy/]
 ];
 // cls: t = 10-day group (triptans, opioids, combination pills), s = 15-day group (simple painkillers), o = no set day limit, p = preventive
@@ -52,13 +55,13 @@ const Q = [
   { id: 'start', k: 'mna', s: 'Started', q: 'When did it start?', o: [['night', 'Overnight', 'Or woke up with it'], ['am', 'Morning', 'Before noon'], ['pm', 'Afternoon', 'Noon to 5'], ['eve', 'Evening', 'After 5']], show: v => has(v) },
   { id: 'sym', k: 'mna', s: 'Body', q: { m: 'What do you notice in your body this morning?', n: 'What did your body feel today?', a: 'What else do you feel?' }, t: 'multi', o: pairs(SYM) },
   { id: 'meds', k: 'mna', s: 'Rescue medicine', q: 'Did you take anything to stop it?', t: 'multi', o: null, show: (v, D) => has(v, D) || (v.meds && v.meds.length) },
-  { id: 'relief', k: 'na', s: 'Relief', q: 'How much did the medicine help?', o: [[0, 'Not at all', 'No change'], [1, 'A little', 'Took the edge off'], [2, 'Mostly', 'Still there, but manageable'], [3, 'It stopped it', 'Completely gone']], show: (v, D) => (v.meds && v.meds.length) || (D && D.meds && D.meds.length) },
+  { id: 'relief', k: 'mna', s: 'Relief', q: 'How much did the medicine help?', o: [[0, 'Not at all', 'No change'], [1, 'A little', 'Took the edge off'], [2, 'Mostly', 'Still there, but manageable'], [3, 'It stopped it', 'Completely gone']], show: (v, D) => (v.meds && v.meds.length) || (D && D.meds && D.meds.length) },
   { id: 'dis', k: 'n', s: 'Got in the way', q: 'How much did it get in the way of your day?', o: [[0, 'Not at all', 'Did everything I planned'], [1, 'A little', 'Slower, but got it done'], [2, 'A lot', 'Did less than half, or had to lie down'], [3, 'Stopped my day', 'In bed, or missed work or plans']], show: has },
   { id: 'stress', k: 'n', s: 'Stress', q: 'How stressful was today?', o: [[1, 'Low', 'Calm, easy day'], [2, 'Medium', 'Busy or worried, but handled it'], [3, 'High', 'Tense, upset or overwhelmed']] },
   { id: 'skip', k: 'n', s: 'Skipped a meal', q: 'Did you skip a meal or eat very late?', o: YN },
   { id: 'caf', k: 'n', s: 'Caffeine', q: 'How many coffees, teas or sodas?', t: 'num', o: [0, 1, 2, 3, 4, 5], u: ' drinks', g: ['1 drink = 8 oz cup of coffee or tea, or 12 oz soda', 'A large coffee (16 oz) = 2', 'Decaf doesn\'t count'] },
   { id: 'alc', k: 'n', s: 'Alcohol', q: 'How many alcoholic drinks?', t: 'num', o: [0, 1, 2, 3, 4], u: ' drinks', g: ['1 drink = 12 oz beer, 5 oz wine or 1½ oz liquor'] },
-  { id: 'prev', k: 'n', s: 'Daily medicine', q: 'Did you take your daily or preventive medicine?', o: [[1, 'Yes'], [0, 'Missed it'], [2, "Don't have one"]] },
+  { id: 'prev', k: 'mn', show: (v, D, k) => k === 'm' || !D || !D.prev, s: 'Daily medicine', q: { m: 'Have you taken your daily or preventive medicine?', n: 'Did you take your daily or preventive medicine?' }, o: [[1, 'Yes'], [0, 'Missed it'], [2, "Don't have one"]] },
   { id: 'water', k: 'n', s: 'Water', q: 'How much water did you drink?', g: ['1 glass = 8 oz. A store water bottle = 17 oz, about 2 glasses.'], o: [[1, 'Not much', 'Under 32 oz: 3 glasses or fewer'], [2, 'Some', '32 to 55 oz: 4 to 6 glasses'], [3, 'Plenty', '56 oz or more: 7 glasses or more']] },
   { id: 'move', k: 'n', s: 'Exercise', q: 'Did you exercise today?', o: YN },
   { id: 'period', k: 'n', s: 'Period', q: 'Are you on your period?', o: YN, set: 'period' },
@@ -66,7 +69,7 @@ const Q = [
   { id: 'food', k: 'n', s: 'Food', q: 'Did you eat any of these today?', t: 'multi', o: pairs(FOOD) }
 ];
 const medList = cust => (cust || []).filter(m => m.name && m.cls !== 'p').map(m => [m.name, m.cls]).concat(MEDS.map(m => [m[0], m[1]]));
-function questions(kind, v, D, set) { return Q.filter(q => q.k.includes(kind) && (!q.set || set[q.set]) && (!q.show || q.show(v, D, kind, q.id))); }
+function questions(kind, v, D, set) { return Q.filter(q => q.k.includes(kind) && (!q.set || set[q.set]) && !(q.id === 'prev' && kind === 'm' && set.pn) && (!q.show || q.show(v, D, kind, q.id))); }
 
 /* ---------- speech ---------- */
 const NUM = { zero: 0, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -112,6 +115,7 @@ function ounces(t) {
 const WHO = "(?:(?:my|our|the|his|her) )?(?:son|daughter|grand ?(?:son|daughter|babies|kids)|niece|nephew|cousin|room ?mate|(?:son|mother|father|sister|brother|daughter) in law|(?:my|a|the) (?:guy|crewman|foreman|buddy)|(?:husband|wife|neighbor|friend|sister|brother)'s (?:mom|mother|father|dad|sister|brother)|husband|wife|mom|mama|mother|dad|father|sister|brother|kids?|baby|boss|friend|coworker|neighbor|aunt|uncle|grandma|grandpa|boyfriend|girlfriend|teacher|dog)";
 const ME = "(?=[.;!?]| but | anyway | for me| me | i | i'm | i've | i'd | today | tonight | this morning | right now | no (?:headache|migraine|spells?|trouble)|nothing | and my | my (?:head|neck|stomach|pain|period|migraine)| it was (?:just )?an? |$)";
 function scrub(t, back) {
+  t = t.replace(/\b(?:my |the )?[a-z]+ (?:says|said|told me|tells me|heard|hears)(?: that)? (?:me |i )(?:was |am |have been |kept )?(snor\w+|grind\w+|ground)/g, ' . i $1'); // the one symptom only other people can report
   t = t.replace(/\b(?:might|going to|gonna|will|wants to|want to) (?:start|put|try)(?: me)? (?:on )?(?:the |a |some )?[^.]*?(?=[.]| but | and |$)/g, ' . ').replace(/\b(?:i )?(?:might|probably|gonna|will) (?:have|get|drink|eat)(?:(?! i |[.]).)* tomorrow\b/g, ' . ');
   t = t.replace(/\b(?:doctor|dr|nurse|neurologist|he|she|they)\b[^.]*\basked\b.{0,200}?\bi (?:said|told (?:him|her|them)) no\b/g, ' . ').replace(/\brebound headaches?\b(?: from[^.]*?(?=[.]| but |$))?/g, ' . ').replace(/\bi(?:'m| am| might| may| will|'ll)?(?: just| def| definitely| probably| maybe)? (?:gonna|going to|getting|have|get|plan to|planning|be|bake|make|do|go|see)\b(?:(?! i |[.]).)*\btomorrow\b/g, m => /headache|migraine|hurt/.test(m) ? m : ' . ');
   const cut = re => { t = t.replace(new RegExp(re, 'g'), ' . '); };
@@ -157,7 +161,7 @@ function parse(text, kind, cust, back, last) {
     if (kind === 'm' && v.sleep == null && (m = t.match(/(?:^|[.,]) ?(?:about |maybe |got |like )*(\d(?:\.\d+)?|1[0-2])(?: ish)?(?: maybe)? ?(?=[.,](?!\d)|$| feeling| no\b)/)) && +m[1] >= 3 && !/headache|(?<!no )migraine|pain/.test(t.slice(0, m.index))) { v.sleep = +m[1]; t = t.replace(m[0], ' . '); }
     if (v.sleep > 18) delete v.sleep;
     if (/(skipped|missed|didn't eat|didn't have) (my )?breakfast/.test(t)) v.skip = 1;
-    if (/(didn't|did not|couldn't|could not|barely|hardly) (really |even )?sleep(?! but)|(barely|hardly) slept|didn't get (much|enough|any) sleep|toss(ed|ing)|restless|(kept|keep) waking|woke up (a lot|a bunch|several|all night|\d+ times|many)|slept (really |very |pretty |so |a little )?(bad|badly|poor|poorly|terribl\w+|awful|horribl\w+|rough)|sleep was (really |very |pretty |so )?(bad|poor|terrible|awful|horrible|rough)|(bad|poor|terrible|awful|horrible|rough) (night|sleep|night's sleep)|insomnia|not (much|enough) sleep|not (a |great |the )?(good|great|best)( [a-z]+)? (night|sleep)|not great sleep|slept like (crap|garbage|hell)|poorly night|up and down|scared to go to sleep|couldn't go back to sleep/.test(t)) v.sq = 1;
+    if (/(didn't|did not|couldn't|could not|barely|hardly) (really |even )?sleep(?! but)|(barely|hardly) slept|didn't get (much|enough|any) sleep|toss(ed|ing)|restless|(kept|keep) waking|woke up (a lot|a bunch|several|all night|\d+ times|many)|slept (really |very |pretty |so |a little )?(bad|badly|poor|poorly|terribl\w+|awful|horribl\w+|rough)|sleep was (really |very |pretty |so )?(bad|poor|terrible|awful|horrible|rough)|(bad|poor|terrible|awful|horrible|rough) (night|sleep|night's sleep)|insomnia|hours? (very |really |pretty )?(badly|poorly|terribly)\b|not (much|enough) sleep|not (a |great |the )?(good|great|best)( [a-z]+)? (night|sleep)|not great sleep|slept like (crap|garbage|hell)|poorly night|up and down|scared to go to sleep|couldn't go back to sleep/.test(t)) v.sq = 1;
     else if (/slept (just |about )?(ok|okay|alright|all right|so so|fair|not bad|decent\w*)|sleep was (ok|okay|alright|all right|so so|fair|not bad|decent)/.test(t)) v.sq = 2;
     else if (/(slept|rested) (really |very |pretty |right |real |so )*(well|good|great|fine|a baby|like a (?!dead)|like a|hard)|slept (all|straight) (night|through)|hours? (good|great|solid)\b|sleep was (really |very |pretty )?(good|great|fine)|(good|great) (night|sleep|night's sleep)/.test(t)) v.sq = 3;
   }
@@ -228,7 +232,7 @@ function parse(text, kind, cust, back, last) {
   if (kind !== 'a') {
     const cp = (cust || []).filter(c => c.cls === 'p' && c.name).map(c => c.name.toLowerCase().replace(/[^a-z0-9 ]/g, '.'));
     const pr = find(t, new RegExp(PREV.source + '|preventive|preventative|(?:daily|nightly|regular|morning) (?:medicine|meds|medication|pills?)|(?:took|take|taken|taking) (?:all )?(?:my|the new) (?!pain|migraine|rescue|last)(?:[a-z]+ ){0,2}(?:pills?|medicine|meds|medication|blood thinner|tablet)|all my (?:medicine|meds|medication|pills)' + (cp.length ? '|' + cp.join('|') : '')));
-    if (pr && !new RegExp('(?:' + PREV.source + '|pill|meds)[^.]{0,12} yesterday').test(raw)) v.prev = pr === 1 && !/(forgot|missed|skipped)( to take)? (my|the)( [a-z]+)? ?(medicine|meds|medication|pills?|preventive|preventative)/.test(t) && !new RegExp('(forgot|missed|skipped)( to take)?( my| the)? (' + PREV.source + ')').test(t) && !/(no|forgot (my|the)) pills? (today|this morning|last night)|(pill|pills|meds|it)[^.]{0,12} forgot it/.test(t) ? 1 : 0;
+    if (pr && !(kind === 'm' && pr === -1 && /\byet\b/.test(t)) && !new RegExp('(?:' + PREV.source + '|pill|meds)[^.]{0,12} yesterday').test(raw)) v.prev = pr === 1 && !/(forgot|missed|skipped)( to take)? (my|the)( [a-z]+)? ?(medicine|meds|medication|pills?|preventive|preventative)/.test(t) && !new RegExp('(forgot|missed|skipped)( to take)?( my| the)? (' + PREV.source + ')').test(t) && !/(no|forgot (my|the)) pills? (today|this morning|last night)|(pill|pills|meds|it)[^.]{0,12} forgot it/.test(t) ? 1 : 0;
     if (!pr && /no (daily )?pills? (today|this morning|last night)[^.]* forgot/.test(t)) v.prev = 0;
     t = t.replace(/(?:\d+ |an? )?(?:cups? of )?(?:coffees? )?decaf\w*(?: coffees?| only| tea)?/g, ' no caffeine '); const CF = '(?:iced |cold |sweet |hot |green )?(?:coffees?|cold brews?|espressos?|lattes?|teas?)|sodas?|cokes?|colas?|pepsis?|mountain dews?|energy drinks?|celsius|monsters?(?: energy)?|red ?bulls?|alanis?(?: nu)?|cappuccinos?';
     t = t.replace(new RegExp('\\b(' + CF + ') (\\d+) (' + CF + ') (\\d+)', 'g'), '$2 $1 and $4 $3').replace(/\bsecond (cups? of )?coffee/g, '2 coffees').replace(new RegExp('\\b(' + CF + ') (?:was |had |about )?(\\d+)(?= ?[.,]| and| no\\b| water|$)', 'g'), '$2 $1');
@@ -254,6 +258,7 @@ function answer(text, q, cust) {
   if (q.t === 'num') { const m = t.match(/\d+(\.\d+)?/); if (m) return +m[0]; if (/^one\b/.test(t)) return 1; return no ? 0 : undefined; }
   if (q.t === 'multi') { if (q.id === 'meds' && no) return []; return no ? [] : undefined; }
   if (q.id === 'water') { const m = t.match(/(\d+(?:\.\d+)?) ?(ounces?|oz|bottles?|liters?|gallons?)?/); if (m) { const z = m[1] * ({ o: 1, b: 17, l: 34, g: 128 }[(m[2] || '')[0]] || 8); return z < 32 ? 1 : z < 56 ? 2 : 3; } }
+  if (q.id === 'prev' && /not yet|later|tonight|at night/.test(t)) return undefined;
   if (q.o === YN) return no ? 0 : yes ? 1 : undefined;
   const words = {
     sq: [[1, /bad|poor|terrible|awful|rough|horrible|not (good|great|well)/], [2, /ok|okay|fine|alright|so so|average|fair/], [3, /well|good|great/]],

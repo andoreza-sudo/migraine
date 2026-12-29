@@ -8,6 +8,7 @@ global.fetch = async (u, o) => { sent = { u, h: o.headers, b: JSON.parse(o.body)
 const call = async (body, pass, method = 'POST') => { const r = { h: {}, setHeader() {}, status(c) { this.c = c; return this; }, json(j) { this.j = j; return this; } }; await H({ method, headers: { 'x-pass': pass }, body }, r); return r; };
 (async () => {
   const B = { kind: 'n', text: 'body migraine took advil', final: true, own: { sym: ['Jaw pain'] }, meds: ['Reyvow'], prev: ['Topiramate'] };
+  ok('morning pill', H.fields('m', [], { sym: [], expo: [], food: [] }).prev && !H.fields('a', [], { sym: [], expo: [], food: [] }).prev && H.fields('m', [], { sym: [], expo: [], food: [] }).sym.items.enum.includes('snore'));
   ok('no setup', (await call(B, 'x')).c === 503); process.env.ANTHROPIC_API_KEY = 'k'; process.env.JOURNAL_PASSCODE = 'open sesame';
   sent = null; ok('wrong pass', (await call(B, 'nope')).c === 401 && !sent); ok('no pass', (await call(B)).c === 401 && !sent); ok('get', (await call(B, 'open%20sesame', 'GET')).c === 405);
   ok('empty', (await call({ kind: 'n', text: ' ' }, 'open%20sesame')).c === 400); ok('long', (await call({ kind: 'n', text: 'a'.repeat(6001) }, 'open%20sesame')).c === 413);

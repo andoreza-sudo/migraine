@@ -93,6 +93,7 @@ nav{position:fixed;inset:auto 0 0;background:#1b1015;border-top:1px solid var(--
  <h1>Settings</h1>
  <label for="s-name">First name</label><input id="s-name" autocomplete="off">
  <label class="ck"><input type="checkbox" id="s-period"> Ask about periods</label>
+ <label class="ck"><input type="checkbox" id="s-pill"> Ask about the daily medicine in the morning</label>
  <label class="ck" id="l-aloud"><input type="checkbox" id="s-aloud"> Read questions aloud and listen for the answer</label>
  <div id="smart"><h2>Smart reading</h2><p class="sm">Claude, an AI, reads each check-in, so rambling works much better. When it is on, the words of the check-in are sent to Anthropic, the company that runs Claude, which normally deletes them within 30 days. Your saved journal stays on this phone.</p><input id="aip" type="password" autocomplete="off" placeholder="Passcode" aria-label="Passcode for smart reading" style="margin-top:10px"><button class="b go" id="aib" style="margin-top:10px">Turn on</button><p class="sm" id="aim" aria-live="polite" style="margin-top:8px"></p></div>
  <h2>Your medicines</h2><p class="sm">Add each one so the app knows it by name. The type sets the overuse limit; a pharmacist can say which it is.</p><div id="medrows"></div><button class="b" id="medadd" style="margin-top:10px">Add a medicine</button>
