@@ -1,3 +1,5 @@
+{ const C = require('../api/remind.js'), go = u => { const r = { h: {}, setHeader(k, v) { this.h[k] = v; }, end(b) { this.b = b; } }; C({ url: u }, r); return r; }, g = go('/api/remind?am=07:15&pm=21:45&d=20261229');
+  if (!/^text\/calendar/.test(g.h['content-type']) || !g.b.includes('DTSTART:20261229T071500') || !g.b.includes('DTSTART:20261229T214500') || g.b.split('RRULE:FREQ=DAILY').length !== 3 || g.b.split('BEGIN:VALARM').length !== 3 || go('/api/remind?am=7&pm=x&d=1').statusCode !== 400) { console.log('FAIL remind'); process.exitCode = 1; } else console.log('reminders ok'); }
 // Tests the Claude reading service without calling Claude.
 const H = require('../api/read.js'); let bad = 0, sent; const ok = (n, c) => { if (!c) { bad++; console.log('FAIL', n); } };
 const blank = k => Object.fromEntries(Object.entries(H.fields(k, ['Advil'], { sym: [], expo: [], food: [] })).map(([n, f]) => [n, f.type === 'array' ? [] : f.type === 'number' ? -1 : 'unsaid']));
