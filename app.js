@@ -78,14 +78,15 @@ const fresh = () => { const s = $('say').value; return s.startsWith(sess.old) ? 
 function vals(extra) {
   const f = fresh(), ai = sess.ai && f.startsWith(sess.ai.text) ? sess.ai : null, rest = (ai ? f.slice(ai.text.length) : f) + (extra ? '. ' + extra : ''), v = { ...sess.base }, held = k => sess.fx.includes(k) && !(k in sess.man);
   const put = p => { for (const k in p) if (!held(k)) v[k] = Array.isArray(p[k]) && Array.isArray(v[k]) ? [...new Set([...v[k], ...p[k]])] : p[k]; };
-  if (ai) put(ai.v); const p = MJ.parse(rest, kind, set.meds, date < MJ.logDate(Date.now())); put(p);
+  if (ai) put(ai.v); const p = MJ.parse(rest, kind, set.meds, date < MJ.logDate(Date.now()), lastKind()); put(p);
   const pain = p.pain != null ? p.pain : ai && ai.v.pain;
   if (kind === 'a' && pain != null && sess.base.pain != null && !held('pain')) v.pain = Math.max(pain, sess.base.pain); // easing later must not erase the worst
   for (const q of ['sym', 'expo', 'food']) for (const k of set.own[q] || []) if (!held(q) && MJ.said(rest, k)) v[q] = [...new Set([...(v[q] || []), k])]; // things she added herself, heard by name
   Object.assign(v, sess.man); return v;
 }
 const dayD = () => recs[date] ? MJ.merge({ ...recs[date], [kind]: undefined }) : null; // what the other check-ins already said
-const CARRY = ['kind', 'pain', 'start', 'meds', 'relief', 'skip'];
+const CARRY = ['kind', 'pain', 'start', 'meds', 'relief', 'skip', 'caf', 'prev'];
+const lastKind = () => { const y = recs[MJ.addDay(date, -1)], t = dayD(); return t && t.kind && t.kind !== 'none' ? t.kind : y ? MJ.merge(y).kind : null; }; // so "still have it" means something
 const full = (v, D) => { const o = { ...v }; if (D && kind === 'n') for (const k of CARRY) if (o[k] == null && D[k] != null && !(k === 'kind' && D.kind === 'none') && !(k === 'meds' && !D.meds.length)) o[k] = D[k]; return o; }; // night never re-asks what the day already told us
 const qs = v => MJ.questions(kind, v, dayD(), set);
 const known = (q, v) => v[q.id] != null;
@@ -99,15 +100,16 @@ function keep() { const r = recs[date] = recs[date] || { d: date }; r[kind] = { 
 let kt, tt; const later = () => { clearTimeout(kt); kt = setTimeout(() => { kt = 0; keep(); }, 500); };
 function flush() { if (kt) { clearTimeout(kt); kt = 0; keep(); } }
 function heard(t) {
-  said = ''; t = t.trim(); if (!t) return; const q = current(), a = q && MJ.answer(t, q, set.meds), was = full(vals(), dayD()), s = $('say').value.trim();
+  said = ''; t = t.trim(); if (!t) return; const q = current(), a = q && MJ.answer(t, q, set.meds), s = $('say').value.trim();
   $('say').value = s + (s ? /[.!?]$/.test(s) ? ' ' : '. ' : '') + t; // the full stop keeps one breath from changing the meaning of the next
   if (a !== undefined) { sess.man[q.id] = a; if (sess.cur === q.id) sess.cur = null; }
-  const v = full(vals(), dayD()); sess.miss = !flag(t) && !pass && JSON.stringify(v) === JSON.stringify(was);
+  sess.miss = !flag(t) && !pass && !Object.keys(vals()).length;
   keep(); drawCheck(); read(false);
 }
 const alarm = c => { $('red').hidden = false; $('redm').hidden = c; $('redc').hidden = !c; $('redok').textContent = c ? 'Close' : 'A doctor has told me this is my usual migraine'; $('red').scrollIntoView({ block: 'center' }); };
 const AURA = ['numb', 'speech', 'vision']; // only these can be waved off, one sign at a time; anything else always warns again
-const flag = t => { const f = MJ.redFlag(t).filter(x => !(sess.okd || []).includes(x)); if (f.length) { sess.red = f; f.forEach(x => sess.warned[x] = 1); alarm(f.includes('crisis')); } return f.length; };
+const flag = t => { // this breath, plus anything that only adds up across breaths: "hit my head" ... "I'm on a blood thinner"
+  const f = [...new Set([...MJ.redFlag(t, set.meds), ...MJ.redFlag(fresh(), set.meds).filter(x => !sess.warned[x])])].filter(x => !(sess.okd || []).includes(x)); if (f.length) { sess.red = f; f.forEach(x => sess.warned[x] = 1); alarm(f.includes('crisis')); } return f.length; };
 
 /* ---------- smart reading: Claude, through our own /api/read ---------- */
 const PK = 'mj-pass'; let pass = ''; try { pass = !framed && localStorage.getItem(PK) || ''; } catch {}
@@ -214,7 +216,7 @@ $('ask').onclick = e => {
   else { sess.man[q.id] = x; sess.cur = null; }
   keep(); drawCheck();
 };
-$('say').oninput = () => { sess.touched = true; sess.miss = 0; clearTimeout(tt); tt = setTimeout(() => read(true), 1800); { const n = MJ.redFlag($('say').value).join(); if (n !== sess.seen) { sess.seen = n; flag($('say').value); } } drawCheck(); later(); };
+$('say').oninput = () => { sess.touched = true; sess.miss = 0; clearTimeout(tt); tt = setTimeout(() => read(true), 1800); { const n = MJ.redFlag($('say').value, set.meds).join(); if (n !== sess.seen) { sess.seen = n; flag($('say').value); } } drawCheck(); later(); };
 $('disc').onclick = () => { if (live) { mic.stop(); setLive(false); drawCheck(); } else { if (self.speechSynthesis) speechSynthesis.cancel(); spoken = ''; listen(); } };
 $('redok').onclick = () => { sess.okd = [...(sess.okd || []), ...(sess.red || []).filter(x => AURA.includes(x))]; $('red').hidden = true; };
 const go = (d, k) => { flush(); clearTimeout(tt); if (sess.touched) read(true); if (live) { mic.stop(); setLive(false); } date = d; open(k); };
@@ -282,11 +284,12 @@ function drawRep() {
   const A = [90, 60, 30].map(k => D.slice(90 - k, 120 - k)), R = L => { const k = L.filter(x => x.att != null), p = L.filter(x => x.pain != null && x.att).map(x => x.pain); if (!k.length) return ['0', '–', '–', '–', '–', '–', '–']; return [`${k.length}`, k.filter(x => x.att).length, k.filter(x => x.kind === 'body').length, k.filter(x => x.kind === 'mig' || x.kind === 'head').length, p.length ? (p.reduce((a, b) => a + b) / p.length).toFixed(1) : '–', L.filter(x => x.dis >= 2).length, L.filter(x => x.meds && x.meds.length).length]; }, cols = A.map(R), nm = ['Days with a migraine answer', 'Migraine days', '…of those, no headache', 'Days with any headache', 'Average pain on migraine days', 'Days it stopped or badly limited the day', 'Days with rescue medicine'], hd = ['61–90 days ago', '31–60 days ago', 'Last 30 days'];
   const T = MJ.range(recs, MJ.logDate(Date.now()), 120), tr = MJ.triggers(T, set.own).filter(x => x.level && x.up), wa = MJ.warnings(T, set.own).filter(x => x.level && x.up), He = MJ.helped(D), rs = MJ.rescue(T, set.meds), att = D.filter(x => x.att), sy = {}; att.forEach(x => (x.sym || []).forEach(s => sy[s] = (sy[s] || 0) + 1));
   const syl = Object.entries(sy).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${MJ.symL(k)}: ${n} of ${att.length} migraine days`), none = lg.length < 30 ? 'Not enough days yet.' : MJ.busy(T) ? 'Migraines are too frequent to compare with clear days.' : 'No clear pattern.', li = (a, e) => a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p style="margin:10px 0">${e || 'Nothing recorded yet.'}</p>`, tl = tr.map(x => `${x.name}: migraine started ${x.a} of ${x.n1} times with it, ${x.c} of ${x.n0} without (${x.level === 2 ? 'strong' : 'possible'})`), wl = wa.map(x => `${x.name}: ${x.a} of ${x.n1} with it, ${x.c} of ${x.n0} without`), mt = {}, _m = A.forEach((L, i) => L.forEach(x => (x.meds || []).forEach(m => (mt[m] = mt[m] || [0, 0, 0])[i]++))), hl = Object.entries(mt).map(([m, c]) => `${m}: taken on ${c.join(', then ')} days in each 30`).concat(He.map(x => `${x.m}: mostly or fully worked ${x.good} of ${x.n} times`)), miss = D.filter(x => x.prev === 0).length, pv = set.meds.filter(m => m.cls === 'p' && m.name).map(m => m.name);
+  const ul = MJ.urgentDays(recs, D.map(x => x.d), set.meds).slice(0, 8).map(x => `${nice(x.d, { month: 'short', day: 'numeric' })}: ${x.s.join(', ')}`);
   const n30 = +cols[2][0], enough = n30 >= 20, per = `${cols[2][1]} migraine days in the ${n30} days logged this month`, moh = A.map(L => L.filter(x => x.meds && x.meds.length).length), ask = [rs.near && `Rescue medicine was taken on ${rs.any} of the last 30 days${moh[0] >= rs.lim && moh[1] >= rs.lim ? `, and ${moh[1]} and ${moh[0]} in the two months before` : ''}. Could overuse be making this worse, and what is the safe way to cut back?`, enough && cols[2][3] >= 15 && `${cols[2][3]} days with a headache this month. Is this chronic migraine?`, enough && cols[2][1] >= 4 && !pv.length && `${per}. Is it time for a preventive medicine?`, enough && cols[2][1] >= 4 && pv.length && `Still ${per} on ${pv.join(' and ')}. Is the dose or the medicine right?`, cols[2][2] > 0 && `${cols[2][2]} of these had no headache. Are they migraine, or should something else be ruled out?`, 'If this is not a headache specialist: is a referral worth it?'].filter(Boolean);
   el.innerHTML = `<h1>Migraine report${set.name ? ' for ' + esc(set.name) : ''}</h1><p class="sm" style="margin:8px 0 14px">${nice(D[0].d, { month: 'short', day: 'numeric', year: 'numeric' })} to ${nice(D[89].d, { month: 'short', day: 'numeric', year: 'numeric' })}. Self-reported diary, ${lg.length} of 90 days logged.</p><div class="row np"><button class="b go" id="copy">Copy as text</button>${framed ? '' : '<button class="b" id="print">Print or save PDF</button>'}<span class="sm" id="cmsg" aria-live="polite"></span></div>
   <table style="margin-top:18px"><tr><th></th>${hd.map(h => `<th>${h}</th>`).join('')}</tr>${nm.map((n, i) => `<tr><td>${n}</td>${cols.map(c => `<td>${c[i]}</td>`).join('')}</tr>`).join('')}</table>
-  <h2>Ask the doctor</h2>${li(ask)}<h2>Symptoms</h2>${li(syl)}<h2>Medicine</h2>${li([...hl, ...(pv.length ? [`Preventive: ${pv.join(', ')}. Missed on ${miss} logged days.`] : [])])}<h2>What came before</h2>${li(tl, none)}<h2>Early warning signs</h2>${li(wl, none)}<p class="sm">Patterns count only the first day of each migraine and compare it with the same person’s days without one. They are associations, not proof, and some appear by chance.</p>`;
-  plain = [`MIGRAINE REPORT${set.name ? ' FOR ' + set.name.toUpperCase() : ''}`, `${D[0].d} to ${D[89].d}, ${lg.length} of 90 days logged`, '', '(61-90 days ago / 31-60 days ago / last 30 days)', ...nm.map((n, i) => `${n}: ${cols.map(c => c[i]).join(' / ')}`), '', 'QUESTIONS', ...ask.map(x => '- ' + x), '', 'SYMPTOMS', ...syl.map(x => '- ' + x), '', 'MEDICINE', ...hl.map(x => '- ' + x), '', 'WHAT CAME BEFORE (association, not proof)', ...tl.map(x => '- ' + x), '', 'EARLY WARNING SIGNS', ...wl.map(x => '- ' + x)].join('\n');
+  ${ul.length ? `<h2>Warning signs in the journal</h2><p class="sm" style="margin:6px 0">Picked out from the journal’s words. Show these to the doctor first.</p>${li(ul)}` : ''}<h2>Ask the doctor</h2>${li(ask)}<h2>Symptoms</h2>${li(syl)}<h2>Medicine</h2>${li([...hl, ...(pv.length ? [`Preventive: ${pv.join(', ')}. Missed on ${miss} logged days.`] : [])])}<h2>What came before</h2>${li(tl, none)}<h2>Early warning signs</h2>${li(wl, none)}<p class="sm">Patterns count only the first day of each migraine and compare it with the same person’s days without one. They are associations, not proof, and some appear by chance.</p>`;
+  plain = [`MIGRAINE REPORT${set.name ? ' FOR ' + set.name.toUpperCase() : ''}`, `${D[0].d} to ${D[89].d}, ${lg.length} of 90 days logged`, '', '(61-90 days ago / 31-60 days ago / last 30 days)', ...nm.map((n, i) => `${n}: ${cols.map(c => c[i]).join(' / ')}`), ...(ul.length ? ['', 'WARNING SIGNS IN THE JOURNAL', ...ul.map(x => '- ' + x)] : []), '', 'QUESTIONS', ...ask.map(x => '- ' + x), '', 'SYMPTOMS', ...syl.map(x => '- ' + x), '', 'MEDICINE', ...hl.map(x => '- ' + x), '', 'WHAT CAME BEFORE (association, not proof)', ...tl.map(x => '- ' + x), '', 'EARLY WARNING SIGNS', ...wl.map(x => '- ' + x)].join('\n');
   $('copy').onclick = () => navigator.clipboard.writeText(plain).then(() => $('cmsg').textContent = 'Copied', () => $('cmsg').textContent = "Couldn't copy here."); if ($('print')) $('print').onclick = () => print();
 }
 
