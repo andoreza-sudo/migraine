@@ -1,0 +1,277 @@
+{
+const $ = i => document.getElementById(i), esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt() + ';'), cp = o => JSON.parse(JSON.stringify(o));
+const framed = self !== top; // inside Claude, or her own installed copy
+const COL = { mig: 'var(--rose)', body: 'var(--peach)', head: 'var(--plum)', none: 'var(--line)', other: 'var(--dim)' };
+let recs = {}, set = { u: 0, name: '', period: 1, aloud: 0, meds: [], own: {}, am: '08:00', pm: '21:00' };
+let view = 'check', kind = 'm', date = MJ.logDate(Date.now()), days = 30, demo = false;
+
+/* ---------- storage: this device always, plus the private account copy when inside Claude ---------- */
+let db = null, uid = null, dl = null, okLocal = true; const chain = {}, KEY = 'mj1';
+const local = () => { try { localStorage.setItem(KEY, JSON.stringify({ recs, set })); okLocal = true; } catch { okLocal = false; } };
+try { const x = JSON.parse(localStorage.getItem(KEY)); if (x) { recs = x.recs || {}; set = { ...set, ...x.set }; } } catch {}
+const push = (id, o) => { if (!db) return Promise.resolve(); return chain[id] = (chain[id] || Promise.resolve()).then(() => db.doc('data/users/' + uid + '/' + id).set(cp(o))).then(() => stat('Saved.'), () => stat('Saved on this device. The account copy will retry with your next entry.')); };
+const saveDay = d => { recs[d].u = Date.now(); local(); stat(okLocal || db ? 'Saved.' : 'Not saved: this browser blocks storage.'); push(d, recs[d]); };
+const saveSet = () => { set.u = Date.now(); local(); push('settings', set); };
+const stat = s => { $('stat').textContent = s; };
+async function cloud() {
+  if (!self.claude || !claude.use) return;
+  claude.use('downloads').then(x => dl = x).catch(() => {});
+  claude.use('dictation').then(d => { if (d) { mic = claudeMic(d); drawCheck(); } }).catch(() => {});
+  try {
+    const [a, u] = await Promise.all([claude.use('db'), claude.use('user')]); if (!a || !u) return; const id = await u.id(); if (!id) return;
+    const s = await a.collection('data/users/' + id).get(), up = [], sd = s.docs.find(x => x.id === 'settings'), er = sd && sd.data().er || 0; for (const k in recs) if ((recs[k].u || 0) < er) delete recs[k];
+    db = a; uid = id; const seen = {};
+    for (const x of s.docs) { const v = cp(x.data()), k = x.id; seen[k] = 1; if (k === 'settings') { if ((v.u || 0) > set.u) set = { ...set, ...v }; else if (set.u > (v.u || 0)) up.push(['settings', set]); } else if (!recs[k] || (v.u || 0) > (recs[k].u || 0)) recs[k] = v; else if ((recs[k].u || 0) > (v.u || 0)) up.push([k, recs[k]]); }
+    for (const k in recs) if (!seen[k]) up.push([k, recs[k]]);
+    local(); if (!s.metadata.fromCache) up.forEach(x => push(...x)); if (!sess.touched) open(kind); show(view);
+  } catch {}
+}
+
+/* ---------- microphone ---------- */
+let mic = null, live = false;
+function claudeMic(d) { let on = {}; d.onPartial(x => on.part && on.part(x.text)); d.onFinal(x => on.fin && on.fin(x.text)); d.onState(x => { if (x.state === 'idle') on.end && on.end(); }); return { start(h) { on = h; return d.start(); }, stop() { return d.stop(); } }; }
+const SR = self.SpeechRecognition || self.webkitSpeechRecognition;
+if (SR && !framed) mic = { // short sessions that restart: Android Chrome repeats words in continuous mode
+  want: false, r: null,
+  start(h) {
+    this.want = true; let quiet = 0;
+    const go = () => { const r = this.r = new SR(); let cur = ''; r.lang = navigator.language || 'en-US'; r.interimResults = true; r.continuous = false;
+      r.onresult = e => { cur = [...e.results].map(x => x[0].transcript).join(' ').trim(); h.part(cur); };
+      r.onerror = e => { if (/not-allowed|service-not-allowed|audio-capture/.test(e.error)) { this.want = false; h.err(e.error); } else if (e.error === 'network') { this.want = false; h.err('network'); } };
+      r.onend = () => { if (cur) { quiet = 0; h.fin(cur); } else quiet++; if (this.want && quiet < 2) { try { go(); } catch { this.want = false; h.end(); } } else { this.want = false; h.end(); } };
+      r.start(); };
+    try { go(); return Promise.resolve(); } catch (e) { this.want = false; return Promise.reject(e); }
+  },
+  stop() { this.want = false; if (this.r) this.r.stop(); }
+};
+function setLive(x) { live = x; $('disc').classList.toggle('live', x); $('dtxt').textContent = x ? 'Listening. Tap to stop' : mic ? 'Tap and talk' : 'Tap to type'; $('icm').hidden = !mic; $('ick').hidden = !!mic; $('nomic').hidden = !!mic; $('disc').style.fontSize = x ? '13px' : ''; }
+function listen() {
+  if (!mic) { $('say').focus(); return; }
+  const h = { part: t => { $('live').textContent = t; }, fin: heard, end: () => { setLive(false); if (!/blocked|internet/.test($('live').textContent)) $('live').textContent = ''; aloud(); }, err: e => { setLive(false); $('live').textContent = e === 'network' ? 'Voice needs an internet connection. You can type instead.' : 'The microphone is blocked. Allow it in the browser settings, or type instead.'; } };
+  $('live').textContent = ''; let p; try { p = mic.start(h); } catch (e) { p = Promise.reject(e); } setLive(true);
+  Promise.resolve(p).catch(() => { setLive(false); $('live').textContent = "The microphone didn't start. Type here, or use your keyboard's microphone key."; });
+}
+let spoken = '';
+function aloud() { // hands-free: ask the next question, then listen
+  if (!set.aloud || !mic || framed || !self.speechSynthesis || view !== 'check' || !sess.touched) return;
+  const q = current(); if (!q || spoken === q.id) return; spoken = q.id;
+  const u = new SpeechSynthesisUtterance(ques(q)); u.rate = .95; u.onend = () => { if (view === 'check' && !live) listen(); }; speechSynthesis.speak(u);
+}
+
+/* ---------- check-in ---------- */
+let sess = {};
+const ques = q => typeof q.q === 'string' ? q.q : q.q[kind];
+const COMMON = ['nausea', 'dizzy', 'light', 'sound', 'neck', 'tired', 'belly', 'fog'];
+const optsOf = q => q.id === 'meds' ? MJ.medList(set.meds).map(m => [m[0], m[0]]) : q.t === 'num' ? q.o.map(n => [n, n]) : q.id === 'sym' ? (set.own.sym || []).map(k => [k, k]).concat([...q.o].sort((a, b) => (COMMON.indexOf(a[0]) + 99) % 99 - (COMMON.indexOf(b[0]) + 99) % 99)) : q.t === 'multi' ? q.o.concat((set.own[q.id] || []).map(k => [k, k])) : q.o;
+function pickKind() { // night after 5, morning before noon; in between, or while an attack is fresh, "right now"
+  const h = new Date().getHours(), t = MJ.logDate(Date.now()), a = recs[t] && recs[t].a; if (h < 4) return 'n';
+  if (a && Date.now() - (a.t || 0) < 6 * 36e5 && h < 20) return 'a'; return h < 12 ? 'm' : h < 17 ? 'a' : 'n';
+}
+function open(k) {
+  kind = k; const r = recs[date] && recs[date][k] || {}, { text = '', t, sk = [], fx = [], ...v } = r;
+  sess = { base: cp(v), old: text, fx: [...fx], man: {}, skip: Object.fromEntries(sk.map(x => [x, 1])), cur: null, touched: false, got: [] }; spoken = ''; $('say').value = text; $('red').hidden = true; $('live').textContent = ''; drawCheck();
+}
+const fresh = () => { const s = $('say').value; return s.startsWith(sess.old) ? s.slice(sess.old.length) : s; }; // only read new words, so old fixes stay fixed
+function vals() {
+  const f = fresh(), p = MJ.parse(f, kind, set.meds, date < MJ.logDate(Date.now())), v = { ...sess.base }, held = k => sess.fx.includes(k) && !(k in sess.man);
+  for (const k in p) if (!held(k)) v[k] = Array.isArray(p[k]) && Array.isArray(v[k]) ? [...new Set([...v[k], ...p[k]])] : p[k];
+  if (kind === 'a' && p.pain != null && sess.base.pain != null && !held('pain')) v.pain = Math.max(p.pain, sess.base.pain); // easing later must not erase the worst
+  for (const q of ['sym', 'expo', 'food']) for (const k of set.own[q] || []) if (!held(q) && MJ.said(f, k)) v[q] = [...new Set([...(v[q] || []), k])]; // things she added herself, heard by name
+  Object.assign(v, sess.man); return v;
+}
+const dayD = () => recs[date] ? MJ.merge({ ...recs[date], [kind]: undefined }) : null; // what the other check-ins already said
+const CARRY = ['kind', 'pain', 'start', 'meds', 'relief', 'skip'];
+const full = (v, D) => { const o = { ...v }; if (D && kind === 'n') for (const k of CARRY) if (o[k] == null && D[k] != null && !(k === 'kind' && D.kind === 'none') && !(k === 'meds' && !D.meds.length)) o[k] = D[k]; return o; }; // night never re-asks what the day already told us
+const qs = v => MJ.questions(kind, v, dayD(), set);
+const known = (q, v) => v[q.id] != null;
+function current() { const v = full(vals(), dayD()), L = qs(v); return sess.cur && L.find(q => q.id === sess.cur) || L.find(q => !known(q, v) && !sess.skip[q.id]); }
+function keep() { const r = recs[date] = recs[date] || { d: date }; r[kind] = { ...vals(), text: $('say').value.trim(), sk: Object.keys(sess.skip), fx: [...new Set([...sess.fx, ...Object.keys(sess.man)])], t: kind === 'a' ? Date.now() : r[kind] && r[kind].t || Date.now() }; sess.touched = true; saveDay(date); }
+let kt; const later = () => { clearTimeout(kt); kt = setTimeout(() => { kt = 0; keep(); }, 500); };
+function flush() { if (kt) { clearTimeout(kt); kt = 0; keep(); } }
+function heard(t) {
+  t = t.trim(); if (!t) return; const q = current(), a = q && MJ.answer(t, q, set.meds), was = full(vals(), dayD()), s = $('say').value.trim();
+  $('say').value = s + (s ? /[.!?]$/.test(s) ? ' ' : '. ' : '') + t; // the full stop keeps one breath from changing the meaning of the next
+  if (a !== undefined) { sess.man[q.id] = a; if (sess.cur === q.id) sess.cur = null; }
+  const v = full(vals(), dayD()); sess.got = Object.keys(v).filter(k => k !== 'note' && v[k] != null && JSON.stringify(v[k]) !== JSON.stringify(was[k])); sess.miss = !flag(t) && !sess.got.length;
+  keep(); drawCheck();
+}
+const alarm = c => { $('red').hidden = false; $('redm').hidden = c; $('redc').hidden = !c; $('redok').textContent = c ? 'Close' : 'A doctor has told me this is my usual migraine'; $('red').scrollIntoView({ block: 'center' }); };
+const AURA = ['numb', 'speech', 'vision']; // only these can be waved off, one sign at a time; anything else always warns again
+const flag = t => { const f = MJ.redFlag(t).filter(x => !(sess.okd || []).includes(x)); if (f.length) { sess.red = f; alarm(f.includes('crisis')); } return f.length; };
+const showV = (q, v) => { const x = v[q.id]; if (x === 'other') return v.note && v.note[q.id] || 'Something else'; if (q.t === 'multi') { const o = optsOf(q); return x.length ? x.map(k => (o.find(y => y[0] === k) || [k, k])[1]).join(', ') : 'None'; } if (q.t === 'num') return x + (q.u && !(x === 1 && q.u === ' drinks') ? q.u : q.u ? ' drink' : ''); return (q.o.find(y => y[0] === x) || [x, x])[1]; };
+const nice = (d, o) => { const [y, m, x] = d.split('-').map(Number); return new Date(y, m - 1, x).toLocaleDateString('en-US', o || { weekday: 'long', month: 'short', day: 'numeric' }); };
+const pill = (z, v) => `<button class="pill" data-q="${z.id}"><b>${esc(z.s)}</b>${esc(showV(z, v))}</button>`;
+const CLS = [['t', 'Triptan, opioid or combination'], ['s', 'Simple painkiller'], ['o', 'Other rescue medicine'], ['p', 'Daily preventive'], ['s', 'Not sure']];
+function grow() { const s = $('say'); s.style.height = 'auto'; s.style.height = Math.min(260, s.scrollHeight + 2) + 'px'; }
+function drawCheck() {
+  const today = MJ.logDate(Date.now()), D0 = dayD(), v = full(vals(), D0), L = qs(v), q = current(), n = set.name ? ', ' + set.name : '', yd = MJ.addDay(today, -1);
+  $('sky').className = kind === 'n' ? 'n' : ''; $('dlab').textContent = date === today ? 'Today, ' + nice(date, { month: 'short', day: 'numeric' }) : nice(date); $('dnext').disabled = date >= today; $('dnext').style.opacity = date >= today ? .3 : 1;
+  $('hi').textContent = date < today ? { m: nice(date, { weekday: 'long' }) + ' morning', n: 'How was ' + nice(date, { weekday: 'long' }) + '?', a: nice(date, { weekday: 'long' }) + "'s attack" }[kind] : { m: 'Good morning' + n, n: 'How was today' + n + '?', a: 'What is happening' + n + '?' }[kind];
+  for (const k of 'mna') { $('k-' + k).className = k === kind ? 'on' : ''; $('k-' + k).setAttribute('aria-pressed', k === kind); }
+  $('say').placeholder = { m: '"Slept six hours, stiff neck, no headache."', n: '"Dizzy, no headache. Took Advil. Skipped lunch."', a: '"Pain is a seven, light hurts, took Advil."' }[kind]; grow();
+  $('gap').hidden = !(date === today && recs[yd] === undefined ? Object.keys(recs).some(d => d < yd) : date === today && recs[yd] && !recs[yd].n) || sess.gapok || kind === 'a'; $('gapt').textContent = recs[yd] ? "Last night's check-in is missing." : 'Yesterday is missing.';
+  setLive(live);
+  const by = sess.got.map(k => MJ.Q.find(z => z.id === k)).filter(z => z && known(z, v)); $('new').innerHTML = by.length ? `<span class="sm">Got it. Tap anything that's wrong.</span>` + by.map(z => pill(z, v)).join('') : sess.miss ? '<span class="sm">I kept your words, but nothing I can chart. The question below will help.</span>' : '';
+  $('priv').textContent = framed ? 'Private to this Claude account.' : 'Kept only on this phone.';
+  if (sess.medask) { $('ask').innerHTML = `<h2>What kind of medicine is ${esc(sess.medask)}?</h2><p class="sm" style="margin-bottom:12px">It decides how many days a month are safe. The box or a pharmacist can tell you.</p><div class="row">${CLS.map((c, i) => `<button class="b" data-cls="${i}">${c[1]}</button>`).join('')}</div>`; }
+  else if (q) {
+    const o = optsOf(q), x = v[q.id], on = y => q.t === 'multi' ? !!(x && x.includes(y[0])) : x === y[0], lim = sess.more === q.id ? 99 : q.id === 'meds' ? Math.max(6, set.meds.length) : q.id === 'sym' ? 8 + (set.own.sym || []).length : 99, sh = o.map((y, i) => [y, i]).filter(([y, i]) => i < lim || on(y)), left = L.filter(z => !known(z, v) && !sess.skip[z.id]).length, was = $('oth'), draft = was && was.dataset.q === q.id ? [was.value, document.activeElement === was] : [x === 'other' && v.note ? v.note[q.id] || '' : '', false], yn = q.o && q.o.length === 2;
+    $('ask').innerHTML = `<h2>${esc(ques(q))}</h2><div class="row ${q.t === 'num' ? 'num' : ''}">${q.t === 'multi' ? `<button class="b ${x && !x.length ? 'on' : ''}" data-none="1">${sess.sure ? 'Tap again to clear all' : 'None'}</button>` : ''}${sh.map(([y, i]) => `<button class="b ${on(y) ? 'on' : ''}" data-i="${i}" aria-pressed="${on(y)}">${esc(y[1])}</button>`).join('')}${sh.length < o.length ? '<button class="b" data-more="1">More</button>' : ''}</div>${yn ? '' : `<div class="row oth"><input id="oth" data-q="${q.id}" autocomplete="off" maxlength="600" ${q.t === 'num' ? 'inputmode="decimal"' : ''} aria-label="Something else" placeholder="${q.t === 'num' ? 'Another number' : 'Something else'}"><button class="b" data-oth="1">Add</button></div>`}<p id="err" role="alert"></p><div class="row">${q.t === 'multi' ? '<button class="b go" data-done="1">Done</button>' : ''}<button class="lk" data-skip="1">${sess.cur ? 'Close' : 'Skip'}</button>${q.id === 'period' ? '<button class="lk" data-noper="1">Never ask this</button>' : ''}${sess.cur ? known(q, vals()) ? '<button class="lk" data-clear="1">Clear answer</button>' : '' : `<button class="lk" data-fin="1" style="margin-left:auto">That's all (${left} left)</button>`}</div>`;
+    if ($('oth')) { $('oth').value = draft[0]; if (draft[1]) $('oth').focus(); }
+  } else {
+    const D = MJ.range(recs, today, 30), c = D.filter(z => z.att).length, lg = D.filter(z => z.any).length, sk = L.filter(z => !known(z, v)).length;
+    $('ask').innerHTML = `<h2>${sk ? 'Saved.' : 'All done.'} ${date < today ? 'Thanks for catching up.' : kind === 'n' ? 'Sleep well.' : kind === 'm' ? 'Have a gentle day.' : 'Go and rest.'}</h2><p class="sm">${lg} of the last 30 days logged, ${c} with a migraine.</p>${sk ? `<button class="b" data-back="1" style="margin-top:12px">Answer the ${sk} skipped</button>` : ''}`;
+  }
+  const kn = MJ.Q.filter(z => z.k.includes(kind) && known(z, v) && (L.includes(z) || z.id === 'pain' || z.id === 'start')); $('goth').textContent = kn.length ? 'Your answers. Tap to change.' : ''; $('pills').innerHTML = kn.map(z => pill(z, v)).join('');
+}
+const err = m => { $('err').textContent = m; $('oth').focus(); };
+function other(q) { // an answer none of the buttons cover
+  const x = $('oth').value.trim().replace(/\s+/g, ' '); if (!x) return $('oth').focus();
+  if (q.t === 'num') { const n = MJ.answer(x, q), mx = { pain: 10, sleep: 20 }[q.id] || 30; if (!(n >= 0 && n <= mx) || !/\d|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve/i.test(x)) return err(`Please use a number from 0 to ${mx}.`); $('oth').value = ''; sess.man[q.id] = n; sess.cur = null; }
+  else if (q.t === 'multi') {
+    if (!/[a-z\u00c0-\uffff]/i.test(x)) return err('Please use words.');
+    $('oth').value = '';
+    if (x.length > 40) { const s = $('say').value.trim(); $('say').value = s + (s ? '. ' : '') + x; keep(); drawCheck(); flag(x); $('err') && ($('err').textContent = 'Added to your notes at the top.'); return; } // a story, not a button
+    const hit = optsOf(q).find(y => y[1].toLowerCase() === x.toLowerCase()), k = hit ? hit[0] : x[0].toUpperCase() + x.slice(1), v = full(vals(), dayD())[q.id] || [];
+    if (!hit) { if (q.id === 'meds') { set.meds.push({ name: k, cls: 's' }); sess.medask = k; } else set.own = { ...set.own, [q.id]: [...(set.own[q.id] || []), k] }; saveSet(); }
+    sess.man[q.id] = [...new Set([...v, k])]; sess.cur = q.id;
+  } else { $('oth').value = ''; sess.man[q.id] = 'other'; sess.man.note = { ...vals().note, [q.id]: x }; sess.cur = null; }
+  keep(); drawCheck(); flag(x);
+}
+$('ask').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.id === 'oth') { e.preventDefault(); const q = current(); if (q) other(q); } });
+$('ask').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return; const D = b.dataset, v = full(vals(), dayD());
+  if (D.back) { sess.skip = {}; keep(); return drawCheck(); }
+  if (D.cls) { const m = set.meds.find(z => z.name === sess.medask); if (m) m.cls = CLS[+D.cls][0]; sess.medask = null; saveSet(); return drawCheck(); }
+  const q = current(); if (!q) return; const sure = sess.sure; sess.sure = 0;
+  if (D.noper) { set.period = 0; saveSet(); return drawCheck(); }
+  if (D.oth) return other(q);
+  if (D.more) { sess.more = q.id; return drawCheck(); }
+  if (D.fin) { for (const z of qs(v)) if (!known(z, v) && !(z.id === 'kind' && (v.pain || v.meds && v.meds.length || v.sym && v.sym.length))) sess.skip[z.id] = 1; keep(); return drawCheck(); }
+  if (D.skip) { if (sess.cur) { sess.cur = null; if (!known(q, v)) sess.skip[q.id] = 1; } else sess.skip[q.id] = 1; keep(); return drawCheck(); }
+  if (D.clear) { sess.man[q.id] = null; sess.cur = q.id; keep(); return drawCheck(); } // stays open, ready for the right answer
+  if (D.done) { if ($('oth').value.trim()) { other(q); if (sess.medask || $('err') && $('err').textContent) return; } if (full(vals(), dayD())[q.id] == null) sess.man[q.id] = []; sess.cur = null; keep(); return drawCheck(); }
+  if (D.none) { if ((v[q.id] && v[q.id].length || $('oth').value.trim()) && !sure) { sess.sure = 1; return drawCheck(); } $('oth').value = ''; sess.man[q.id] = []; sess.cur = null; keep(); return drawCheck(); }
+  const x = optsOf(q)[+D.i][0]; delete sess.skip[q.id];
+  if (q.t === 'multi') { const c = v[q.id] || []; sess.man[q.id] = c.includes(x) ? c.filter(y => y !== x) : [...c, x]; sess.cur = q.id; if (['weak', 'speech'].includes(x) && !c.includes(x) && !(sess.okd || []).includes(x)) { sess.red = [x]; alarm(false); } }
+  else { sess.man[q.id] = x; sess.cur = null; }
+  keep(); drawCheck();
+};
+$('new').onclick = $('pills').onclick = e => { const b = e.target.closest('button'); if (b) { sess.cur = b.dataset.q; sess.sure = 0; drawCheck(); $('ask').scrollIntoView({ block: 'center' }); } };
+$('say').oninput = () => { sess.touched = true; sess.got = []; sess.miss = 0; { const n = MJ.redFlag($('say').value).join(); if (n !== sess.seen) { sess.seen = n; flag($('say').value); } } drawCheck(); later(); };
+$('disc').onclick = () => { if (live) { mic.stop(); setLive(false); } else { if (self.speechSynthesis) speechSynthesis.cancel(); spoken = ''; listen(); } };
+$('redok').onclick = () => { sess.okd = [...(sess.okd || []), ...(sess.red || []).filter(x => AURA.includes(x))]; $('red').hidden = true; };
+const go = (d, k) => { flush(); if (live) { mic.stop(); setLive(false); } date = d; open(k); };
+$('gapy').onclick = () => go(MJ.addDay(MJ.logDate(Date.now()), -1), 'n'); $('gapn').onclick = () => { sess.gapok = 1; drawCheck(); };
+$('dprev').onclick = () => go(MJ.addDay(date, -1), kind === 'a' ? 'n' : kind); $('dnext').onclick = () => { if (date < MJ.logDate(Date.now())) go(MJ.addDay(date, 1), kind); };
+for (const k of 'mna') $('k-' + k).onclick = () => go(date, k);
+
+/* ---------- trends ---------- */
+const CHANCE = 'Some diaries show a pattern by pure chance. Trust it more if it is still here next month, and check with your doctor before changing anything big.';
+const src = () => demo ? MJ.demo(MJ.logDate(Date.now()), 120) : recs, D120 = () => MJ.range(src(), MJ.logDate(Date.now()), 120), pct = r => Math.round(r * 100) + '%';
+const facs = L => L.map(x => `<div class="f"><div class="t"><h3>${esc(x.name)}</h3><span>${x.level === 2 ? 'Strong pattern' : 'Possible pattern'}</span></div><div class="bar"><u><i style="width:${x.r1 * 100}%"></i></u>${x.a} of ${x.n1} with</div><div class="bar z"><u><i style="width:${x.r0 * 100}%"></i></u>${x.c} of ${x.n0} without</div></div>`).join('');
+let C = [];
+function drawTrend() {
+  const D = D120(), lg = D.filter(x => x.any).length, T = MJ.trend(D), R = MJ.rescue(D, set.meds), el = $('trend');
+  if (!lg) { el.innerHTML = `<h1>Your graph starts with the first check-in</h1><p style="margin:14px 0">Each day adds a bar. Sleep, stress, meals and medicine line up underneath, so you can see what came before a bad day.</p><div class="row"><button class="b go" data-go="1">Check in</button><button class="b" data-demo="1">See an example</button></div>`; return; }
+  const real = T.ok && T.p < .1 && Math.abs(T.diff) > 1, h = real ? `Migraine days are going ${T.diff > 0 ? 'up' : 'down'}` : `${T.now.a} migraine day${T.now.a === 1 ? '' : 's'} in the last 30`, busy = MJ.busy(D);
+  const all = MJ.triggers(D, set.own), hit = all.filter(x => x.level && x.up), safe = all.filter(x => x.level && !x.up && !x.thin && /^(Exercise|Long sleep|Less caffeine)/.test(x.name)), warn = MJ.warnings(D, set.own).filter(x => x.level && x.up), att = D.filter(x => x.att), sy = {}; att.forEach(x => (x.sym || []).forEach(s => sy[s] = (sy[s] || 0) + 1)); const S = Object.entries(sy).sort((a, b) => b[1] - a[1]).slice(0, 7);
+  el.innerHTML = `${demo ? '<div class="demo">Example data, made up to show how it looks. <button data-demo="0" style="text-decoration:underline;font-weight:600">Back to the real journal</button></div>' : ''}
+  <h1>${h}</h1><p style="margin:10px 0 14px">${T.now.a} of ${T.now.n} days with an answer about migraine, in the last 30${T.ok ? `, against ${T.was.a} of ${T.was.n} in the 30 before` : ''}.${T.ok && !real && T.diff ? ' A change that size can be ordinary ups and downs.' : ''}</p>
+  <div class="row">${[30, 60, 90].map(n => `<button class="b ${n === days ? 'on' : ''}" data-days="${n}">${n} days</button>`).join('')}</div>
+  <div class="chart"><svg id="chart" role="img" aria-label="Pain, running migraine count, sleep and possible triggers by day"></svg></div>
+  <div class="key"><span><i style="background:${COL.mig}"></i>Migraine</span><span><i style="background:${COL.body}"></i>Body migraine</span><span><i style="background:${COL.head}"></i>Headache only</span><span><i style="border:1px dashed var(--dim)"></i>No pain score given</span></div>
+  <p id="tip" style="margin-top:10px">Tap a day to see what happened.</p>
+  <h2 style="margin-top:34px">What tends to come before</h2><p class="sm" style="margin-top:6px">How often a migraine started after each thing, and how often it started anyway. Only the first day of each migraine counts, so the numbers are smaller than on the graph.</p>
+  ${hit.length ? facs(hit) + `<p class="sm" style="margin-top:12px">${CHANCE}</p>` : `<p style="margin-top:12px">${lg < 30 || att.length < 4 ? `Not enough yet. ${lg} day${lg === 1 ? '' : 's'} logged and ${att.length} with a migraine. Patterns usually need about 30 days, and 90 is better.` : busy ? 'Migraines are too frequent to compare. There are too few clear days to show what comes before them, so this cannot rule anything out. Show your doctor the counts below and on the Doctor page.' : 'No clear pattern so far. A weaker one could still be hiding, so this does not rule anything out.'}</p>`}
+  ${safe.length ? `<h2 style="margin-top:34px">Fewer migraines after</h2>${facs(safe)}<p class="sm" style="margin-top:12px">${CHANCE}</p>` : ''}
+  <h2 style="margin-top:34px">Early warning signs</h2><p class="sm" style="margin-top:6px">Body signs up to a day before. These are often the migraine starting, not its cause, so ask your doctor if this is the time to take medicine.</p>${warn.length ? facs(warn) : '<p style="margin-top:12px">None found yet.</p>'}
+  <h2 style="margin-top:34px">Rescue medicine, last 30 days</h2><div class="row" style="margin:14px 0 10px;align-items:baseline"><span class="big" style="color:${R.near ? 'var(--rose)' : 'inherit'}">${R.any}</span><span>of ${R.lim} days before overuse becomes a worry</span></div>${R.free ? `<p style="margin-bottom:10px">Plus ${R.free} day${R.free === 1 ? '' : 's'} with only medicines that have no set day limit here, such as Nurtec or Ubrelvy. Your doctor may still want to know.</p>` : ''}<div class="bar" style="grid-template-columns:1fr"><u style="height:18px"><i style="width:${Math.min(100, R.any / R.lim * 100)}%"></i></u></div>
+  <p class="sm" style="margin-top:10px">${R.over ? '<b style="color:var(--ink)">At or over the line. Call your doctor about this.</b> Medicine overuse can itself make migraines more frequent. Ask before stopping, because some must be stopped slowly.' : R.near ? 'Getting close. Worth a call to your doctor.' : 'The limit is 10 days a month for triptans, opioids and combination pills, and 15 for simple painkillers, when it goes on over 3 months.'}</p>
+  ${S.length ? `<h2 style="margin-top:34px">What it does to your body</h2><p class="sm" style="margin:6px 0 10px">Share of migraine days with each symptom.</p>${S.map(([k, n]) => `<div class="bar" style="grid-template-columns:minmax(0,150px) minmax(0,1fr) 42px"><span>${esc(MJ.symL(k))}</span><u><i style="width:${n / att.length * 100}%;background:var(--peach)"></i></u>${pct(n / att.length)}</div>`).join('')}` : ''}
+  ${demo ? '' : '<button class="b" data-demo="1" style="margin-top:30px">See an example</button>'}`;
+  C = D; ro.disconnect(); ro.observe($('chart')); draw();
+}
+function draw() {
+  const s = $('chart'); if (!s) return; const W = s.clientWidth; if (!W) return; const D = C.slice(-days), n = D.length, off = C.length - n, L = 26, bw = (W - L) / n, X = i => L + i * bw, strips = [['High stress (look at the day before)', x => x.stress === 3], ['Skipped meal (look at the day before)', x => x.skip === 1], ['Rescue medicine', x => x.meds && x.meds.length], ...(D.some(x => x.period === 1) ? [['Period', x => x.period === 1]] : [])];
+  let o = '', y = 0; const tx = (x, Y, t, a) => `<text x="${x}" y="${Y}" fill="var(--dim)" font-size="13" ${a ? `text-anchor="${a}"` : ''}>${t}</text>`, H = 356 + strips.length * 36;
+  D.forEach((x, i) => { if (x.att) o += `<rect x="${X(i)}" y="22" width="${bw}" height="${H - 46}" fill="${COL[x.kind]}" opacity=".13"/>`; });
+  o += tx(0, 14, 'Pain, 0 to 10'); y = 132; for (const g of [5, 10]) o += `<line x1="${L}" x2="${W}" y1="${y - g * 10.5}" y2="${y - g * 10.5}" stroke="var(--line)" stroke-dasharray="2 4"/>` + tx(L - 5, y - g * 10.5 + 4, g, 'end');
+  D.forEach((x, i) => { if (x.kind && x.kind !== 'none') { const no = x.pain == null, p = no ? 3 : Math.max(x.pain, .8); o += `<rect ${no ? `fill-opacity="0" stroke="${COL[x.kind]}" stroke-dasharray="2 2"` : ''} x="${X(i) + bw * .12}" y="${y - p * 10.5}" width="${bw * .76}" height="${p * 10.5}" rx="${Math.min(3, bw / 4)}" fill="${COL[x.kind]}"/>`; } }); o += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--dim)"/>`;
+  o += tx(0, 160, 'Migraine days in the past 2 weeks'); y = 232; const run = D.map((x, i) => { const w = C.slice(Math.max(0, off + i - 13), off + i + 1); return w.filter(z => z.att != null).length >= 10 ? w.filter(z => z.att).length : null; }), mx = Math.max(4, ...run.filter(z => z != null)), ry = v => y - v / mx * 58; let pth = '', pen = 0;
+  run.forEach((v, i) => { if (v == null) { pen = 0; return; } pth += (pen ? 'L' : 'M') + (X(i) + bw / 2).toFixed(1) + ' ' + ry(v).toFixed(1); pen = 1; }); o += `<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--dim)"/>` + tx(L - 5, ry(mx) + 5, mx, 'end') + tx(L - 5, y + 4, 0, 'end') + (pth ? '' : tx(L + 8, y - 24, 'Starts once 10 of 14 days are logged')) + `<path d="${pth}" fill="none" stroke="var(--ink)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  o += tx(0, 260, 'Hours of sleep (darker bars: under 6½)'); y = 318; o += tx(L - 5, y - 8 * 5 + 4, 8, 'end') + `<line x1="${L}" x2="${W}" y1="${y - 40}" y2="${y - 40}" stroke="var(--line)" stroke-dasharray="2 4"/>`;
+  D.forEach((x, i) => { if (x.sleep != null) o += `<rect x="${X(i) + bw * .12}" y="${y - Math.min(x.sleep, 10) * 5}" width="${bw * .76}" height="${Math.min(x.sleep, 10) * 5}" fill="${x.sleep < 6.5 ? 'var(--plum)' : '#d9bcc4'}"/>`; });
+  strips.forEach(([l, f], k) => { const Y = 340 + k * 36; o += tx(0, Y, l); D.forEach((x, i) => { o += `<rect x="${X(i) + bw * .12}" y="${Y + 6}" width="${bw * .76}" height="12" rx="2" fill="${f(x) ? 'var(--ink)' : x.any ? 'var(--pan)' : 'none'}"/>`; }); });
+  const f = { month: 'short', day: 'numeric' }; o += tx(L, H - 6, nice(D[0].d, f)) + tx(W, H - 6, nice(D[n - 1].d, f), 'end') + `<line id="cur" y1="22" y2="${H - 24}" stroke="var(--ink)" visibility="hidden"/>`;
+  s.setAttribute('height', H); s.setAttribute('viewBox', `0 0 ${W} ${H}`); s.innerHTML = o;
+  s.onclick = e => { const i = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - s.getBoundingClientRect().left - L) / bw))), c = $('cur'); c.setAttribute('x1', X(i) + bw / 2); c.setAttribute('x2', X(i) + bw / 2); c.setAttribute('visibility', 'visible'); $('tip').textContent = nice(D[i].d) + ': ' + sum(D[i]); };
+}
+const ro = new ResizeObserver(draw);
+function sum(x) { if (!x.any) return 'nothing logged.'; const a = []; if (x.kind) a.push(MJ.KIND[x.kind] === 'None' ? 'no migraine' : MJ.KIND[x.kind].toLowerCase() + (x.pain ? ', pain ' + x.pain : '')); if (x.sleep != null) a.push('slept ' + x.sleep + ' h'); if (x.stress === 3) a.push('high stress'); if (x.skip) a.push('skipped a meal'); if (x.period) a.push('period'); if (x.alc) a.push(x.alc + ' alcoholic drink' + (x.alc === 1 ? '' : 's')); if (x.food && x.food.length) a.push('ate ' + x.food.map(k => (MJ.FOOD.find(f => f[0] === k) || [k, k])[1].toLowerCase()).join(', ')); if (x.meds && x.meds.length) a.push('took ' + x.meds.join(', ')); if (x.sym && x.sym.length) a.push(x.sym.map(k => MJ.symL(k).toLowerCase()).join(', ')); if (x.note) a.push(...Object.values(x.note)); return a.join('; ') + '.'; }
+$('trend').onclick = e => { const b = e.target.closest('button'); if (!b) return; const d = b.dataset; if (d.days) days = +d.days; else if (d.demo) { demo = d.demo === '1'; scrollTo(0, 0); } else if (d.go) return show('check'); drawTrend(); };
+
+/* ---------- diary ---------- */
+function drawDiary() {
+  const s = $('find').value.toLowerCase().trim(), t = MJ.logDate(Date.now()), ks = Object.keys(recs).sort(), n = ks.length ? Math.min(400, Math.round((new Date(t) - new Date(ks[0])) / 864e5) + 1) : 7; let h = '';
+  for (let i = 0; i < Math.max(7, n); i++) { const d = MJ.addDay(t, -i), r = recs[d], x = r ? MJ.merge(r) : { any: false }, w = r ? [r.m, r.a, r.n].filter(Boolean).map(z => z.text).filter(Boolean).join(' / ') : ''; if (s && !(sum(x) + ' ' + w).toLowerCase().includes(s)) continue; h += `<button class="day" data-d="${d}"><span>${nice(d, { month: 'short', day: 'numeric' })}<br><span class="sm">${nice(d, { weekday: 'short' })}</span></span><span>${esc(sum(x).replace(/^./, c => c.toUpperCase()))}${w ? `<br><span class="sm">“${esc(w.length > 320 ? w.slice(0, 320) + '…' : w)}”</span>` : ''}</span><i class="dot" style="background:${COL[x.kind] || 'transparent'}"></i></button>`; }
+  $('days').innerHTML = h || '<p style="margin-top:16px">No days match.</p>';
+}
+$('find').oninput = drawDiary; $('days').onclick = e => { const b = e.target.closest('.day'); if (b) { const r = recs[b.dataset.d]; go(b.dataset.d, r && r.m && !r.n ? 'm' : 'n'); show('check'); scrollTo(0, 0); } };
+
+/* ---------- doctor report ---------- */
+let plain = '';
+function drawRep() {
+  const D = MJ.range(recs, MJ.logDate(Date.now()), 90), lg = D.filter(x => x.any), el = $('rep'); if (!lg.length) { el.innerHTML = '<h1>Doctor report</h1><p style="margin-top:12px">After the first check-in, this page turns the journal into a summary to take to an appointment.</p>'; return; }
+  const A = [90, 60, 30].map(k => D.slice(90 - k, 120 - k)), R = L => { const k = L.filter(x => x.att != null), p = L.filter(x => x.pain != null && x.att).map(x => x.pain); if (!k.length) return ['0', '–', '–', '–', '–', '–', '–']; return [`${k.length}`, k.filter(x => x.att).length, k.filter(x => x.kind === 'body').length, k.filter(x => x.kind === 'mig' || x.kind === 'head').length, p.length ? (p.reduce((a, b) => a + b) / p.length).toFixed(1) : '–', L.filter(x => x.dis >= 2).length, L.filter(x => x.meds && x.meds.length).length]; }, cols = A.map(R), nm = ['Days with a migraine answer', 'Migraine days', '…of those, no headache', 'Days with any headache', 'Average pain on migraine days', 'Days it stopped or badly limited the day', 'Days with rescue medicine'], hd = ['61–90 days ago', '31–60 days ago', 'Last 30 days'];
+  const T = MJ.range(recs, MJ.logDate(Date.now()), 120), tr = MJ.triggers(T, set.own).filter(x => x.level && x.up), wa = MJ.warnings(T, set.own).filter(x => x.level && x.up), He = MJ.helped(D), rs = MJ.rescue(T, set.meds), att = D.filter(x => x.att), sy = {}; att.forEach(x => (x.sym || []).forEach(s => sy[s] = (sy[s] || 0) + 1));
+  const syl = Object.entries(sy).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${MJ.symL(k)}: ${n} of ${att.length} migraine days`), none = lg.length < 30 ? 'Not enough days yet.' : MJ.busy(T) ? 'Migraines are too frequent to compare with clear days.' : 'No clear pattern.', li = (a, e) => a.length ? `<ul>${a.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p style="margin:10px 0">${e || 'Nothing recorded yet.'}</p>`, tl = tr.map(x => `${x.name}: migraine started ${x.a} of ${x.n1} times with it, ${x.c} of ${x.n0} without (${x.level === 2 ? 'strong' : 'possible'})`), wl = wa.map(x => `${x.name}: ${x.a} of ${x.n1} with it, ${x.c} of ${x.n0} without`), mt = {}, _m = A.forEach((L, i) => L.forEach(x => (x.meds || []).forEach(m => (mt[m] = mt[m] || [0, 0, 0])[i]++))), hl = Object.entries(mt).map(([m, c]) => `${m}: taken on ${c.join(', then ')} days in each 30`).concat(He.map(x => `${x.m}: mostly or fully worked ${x.good} of ${x.n} times`)), miss = D.filter(x => x.prev === 0).length, pv = set.meds.filter(m => m.cls === 'p' && m.name).map(m => m.name);
+  const n30 = +cols[2][0], enough = n30 >= 20, per = `${cols[2][1]} migraine days in the ${n30} days logged this month`, moh = A.map(L => L.filter(x => x.meds && x.meds.length).length), ask = [rs.near && `Rescue medicine was taken on ${rs.any} of the last 30 days${moh[0] >= rs.lim && moh[1] >= rs.lim ? `, and ${moh[1]} and ${moh[0]} in the two months before` : ''}. Could overuse be making this worse, and what is the safe way to cut back?`, enough && cols[2][3] >= 15 && `${cols[2][3]} days with a headache this month. Is this chronic migraine?`, enough && cols[2][1] >= 4 && !pv.length && `${per}. Is it time for a preventive medicine?`, enough && cols[2][1] >= 4 && pv.length && `Still ${per} on ${pv.join(' and ')}. Is the dose or the medicine right?`, cols[2][2] > 0 && `${cols[2][2]} of these had no headache. Are they migraine, or should something else be ruled out?`, 'If this is not a headache specialist: is a referral worth it?'].filter(Boolean);
+  el.innerHTML = `<h1>Migraine report${set.name ? ' for ' + esc(set.name) : ''}</h1><p class="sm" style="margin:8px 0 14px">${nice(D[0].d, { month: 'short', day: 'numeric', year: 'numeric' })} to ${nice(D[89].d, { month: 'short', day: 'numeric', year: 'numeric' })}. Self-reported diary, ${lg.length} of 90 days logged.</p><div class="row np"><button class="b go" id="copy">Copy as text</button>${framed ? '' : '<button class="b" id="print">Print or save PDF</button>'}<span class="sm" id="cmsg" aria-live="polite"></span></div>
+  <table style="margin-top:18px"><tr><th></th>${hd.map(h => `<th>${h}</th>`).join('')}</tr>${nm.map((n, i) => `<tr><td>${n}</td>${cols.map(c => `<td>${c[i]}</td>`).join('')}</tr>`).join('')}</table>
+  <h2>Ask the doctor</h2>${li(ask)}<h2>Symptoms</h2>${li(syl)}<h2>Medicine</h2>${li([...hl, ...(pv.length ? [`Preventive: ${pv.join(', ')}. Missed on ${miss} logged days.`] : [])])}<h2>What came before</h2>${li(tl, none)}<h2>Early warning signs</h2>${li(wl, none)}<p class="sm">Patterns count only the first day of each migraine and compare it with the same person’s days without one. They are associations, not proof, and some appear by chance.</p>`;
+  plain = [`MIGRAINE REPORT${set.name ? ' FOR ' + set.name.toUpperCase() : ''}`, `${D[0].d} to ${D[89].d}, ${lg.length} of 90 days logged`, '', '(61-90 days ago / 31-60 days ago / last 30 days)', ...nm.map((n, i) => `${n}: ${cols.map(c => c[i]).join(' / ')}`), '', 'QUESTIONS', ...ask.map(x => '- ' + x), '', 'SYMPTOMS', ...syl.map(x => '- ' + x), '', 'MEDICINE', ...hl.map(x => '- ' + x), '', 'WHAT CAME BEFORE (association, not proof)', ...tl.map(x => '- ' + x), '', 'EARLY WARNING SIGNS', ...wl.map(x => '- ' + x)].join('\n');
+  $('copy').onclick = () => navigator.clipboard.writeText(plain).then(() => $('cmsg').textContent = 'Copied', () => $('cmsg').textContent = "Couldn't copy here."); if ($('print')) $('print').onclick = () => print();
+}
+
+/* ---------- settings ---------- */
+const CL = CLS.slice(0, 4), say = s => $('smsg').textContent = s;
+function drawSet() {
+  $('s-name').value = set.name; $('s-period').checked = !!set.period; $('s-aloud').checked = !!set.aloud; $('s-am').value = set.am; $('s-pm').value = set.pm; $('l-aloud').hidden = framed || !SR || !self.speechSynthesis; $('wx').hidden = framed || !navigator.geolocation; $('wxb').textContent = set.loc ? 'Turn off' : 'Turn on';
+  $('medrows').innerHTML = set.meds.map((m, i) => `<div class="mr"><input id="mn${i}" data-i="${i}" value="${esc(m.name)}" placeholder="Name" aria-label="Medicine name"><select id="mc${i}" data-i="${i}" aria-label="Type">${CL.map(c => `<option value="${c[0]}" ${c[0] === m.cls ? 'selected' : ''}>${c[1]}</option>`).join('')}</select><button data-x="${i}" aria-label="Remove">✕</button></div>`).join('');
+  const O = ['sym', 'expo', 'food'].flatMap(q => (set.own[q] || []).map(k => [q, k])); $('ownbox').hidden = !O.length; $('ownrows').innerHTML = O.map(([q, k]) => `<button class="b" data-q="${q}" data-k="${esc(k)}">${esc(k)} ✕</button>`).join('');
+  $('where').textContent = framed ? (db ? 'The journal is kept on this device and in a private space in this Claude account.' : 'The journal is kept in this browser only right now. Save a backup now and then.') : 'The journal stays on this phone and nowhere else, so save a backup each month. While you talk, the browser may send your voice to its maker (Google or Apple) to turn it into text.';
+}
+$('s-name').onchange = e => { set.name = e.target.value.trim(); saveSet(); }; for (const k of ['period', 'aloud']) $('s-' + k).onchange = e => { set[k] = +e.target.checked; saveSet(); }; for (const k of ['am', 'pm']) $('s-' + k).onchange = e => { set[k] = e.target.value || set[k]; saveSet(); };
+$('ownrows').onclick = e => { const b = e.target.closest('button'); if (!b) return; const { q, k } = b.dataset; set.own = { ...set.own, [q]: set.own[q].filter(z => z !== k) }; saveSet(); drawSet(); };
+$('medadd').onclick = () => { set.meds.push({ name: '', cls: 't' }); drawSet(); $('mn' + (set.meds.length - 1)).focus(); };
+$('medrows').oninput = e => { const m = set.meds[+e.target.dataset.i]; if (e.target.tagName === 'SELECT') m.cls = e.target.value; else m.name = e.target.value.slice(0, 60); saveSet(); };
+$('medrows').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') e.target.dataset.was = e.target.value; });
+$('medrows').addEventListener('change', e => { const a = e.target.dataset.was, b = e.target.value.trim(); if (e.target.tagName !== 'INPUT' || !a || !b || a === b) return; for (const d in recs) { let hit = 0; for (const k of 'mna') { const z = recs[d][k]; if (z && z.meds && z.meds.includes(a)) { z.meds = [...new Set(z.meds.map(m => m === a ? b : m))]; hit = 1; } } if (hit) saveDay(d); } e.target.dataset.was = b; }); // a rename follows through to past days
+$('medrows').onclick = e => { const x = e.target.dataset.x; if (x != null) { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Remove?'; return; } set.meds.splice(+x, 1); saveSet(); drawSet(); } };
+async function file(filename, data, type) { try { if (framed) { if (!dl) return say("Saving files isn't available here."); await dl.save({ filename, data: new Blob([data], { type }) }); } else { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], { type })); a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); } say('Saved ' + filename + '.'); return true; } catch { say('The file was not saved.'); } }
+const ics = () => { const z = MJ.ymd(new Date()).replace(/-/g, ''), url = framed ? '' : location.href.split('#')[0], ev = (id, t, s) => ['BEGIN:VEVENT', `UID:mj-${id}-${z}@migraine-journal`, `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}`, `DTSTART:${z}T${t.replace(':', '')}00`, 'DURATION:PT5M', 'RRULE:FREQ=DAILY', 'SUMMARY:' + s, ...(url ? ['DESCRIPTION:Tap to check in: ' + url, 'URL:' + url] : []), 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:' + s, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT']; return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Migraine journal//EN', ...ev('am', set.am, 'Morning journal: how did you sleep?'), ...ev('pm', set.pm, 'Night journal: how was today?'), 'END:VCALENDAR', ''].join('\r\n'); };
+$('ics').onclick = async () => { if (await file('migraine-journal-reminders.ics', ics(), 'text/calendar')) say('Open the saved file to add both reminders to the calendar.'); };
+$('bak').onclick = () => file('migraine-journal-backup-' + MJ.ymd(new Date()) + '.json', JSON.stringify({ app: 'migraine-journal', recs, set }, null, 1), 'application/json');
+$('csv').onclick = () => { const K = ['d', 'kind', 'pain', 'start', 'sleep', 'sq', 'stress', 'skip', 'water', 'caf', 'alc', 'move', 'period', 'prev', 'dis', 'relief', 'drop', 'sym', 'meds', 'expo', 'food'], H = ['Date', 'Migraine', 'Pain 0-10', 'Started', 'Sleep hours', 'Sleep quality 1-3', 'Stress 1-3', 'Skipped meal', 'Water 1-3', 'Caffeine drinks', 'Alcohol drinks', 'Exercise', 'Period', 'Daily medicine taken', 'Disability 0-3', 'Relief 0-3', 'Pressure drop hPa', 'Symptoms', 'Rescue medicine', 'Around you', 'Food', 'Other answers', 'Own words'], c = x => { x = x == null ? '' : Array.isArray(x) ? x.join('; ') : String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; }; file('migraine-journal.csv', '\ufeff' + [H.map(c).join(','), ...Object.keys(recs).sort().map(d => { const x = MJ.merge(recs[d]), r = recs[d]; return [...K.map(k => c(x[k])), c(Object.values(x.note || {})), c([r.m, r.a, r.n].filter(z => z && z.text).map(z => z.text).join(' | '))].join(','); })].join('\r\n'), 'text/csv'); };
+$('res').onclick = () => $('resf').click(); $('resf').onchange = async e => { try { const x = JSON.parse(await e.target.files[0].text()); if (x.app !== 'migraine-journal') throw 0; let n = 0; for (const d in x.recs) if (/^\d{4}-\d\d-\d\d$/.test(d) && (!recs[d] || (x.recs[d].u || 0) > (recs[d].u || 0))) { recs[d] = { ...x.recs[d], u: Date.now() }; push(d, recs[d]); n++; } if (x.set) { const S = x.set, own = { ...set.own }; for (const q in S.own || {}) own[q] = [...new Set([...(own[q] || []), ...S.own[q]])]; set = { ...((S.u || 0) > set.u ? { ...set, ...S, er: set.er } : set), name: set.name || S.name || '', meds: set.meds.concat((S.meds || []).filter(m => !set.meds.some(z => z.name === m.name))), own }; saveSet(); } local(); open(kind); drawSet(); say(`Restored ${n} day${n === 1 ? '' : 's'}.`); } catch { say("That file isn't a journal backup."); } e.target.value = ''; };
+let arm = 0; $('del').onclick = async () => { if (Date.now() - arm > 6000) { arm = Date.now(); $('del').textContent = 'Tap again to erase every entry'; setTimeout(() => $('del').textContent = 'Erase everything', 6000); return; } arm = 0; const ids = Object.keys(recs); recs = {}; set = { ...set, name: '', meds: [], own: {}, loc: null, u: Date.now(), er: Date.now() }; local(); let bad = 0; if (db) for (const id of ids) try { await (chain[id] || 0); await db.doc('data/users/' + uid + '/' + id).delete(); } catch { bad++; } push('settings', set); open(kind); drawSet(); say(bad ? `Erased here, but ${bad} account copies could not be erased. Try again.` : 'Everything is erased.'); };
+
+/* ---------- air pressure, only in her own installed copy ---------- */
+async function weather() {
+  if (framed || !set.loc) return; try {
+    const j = await (await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${set.loc[0]}&longitude=${set.loc[1]}&hourly=pressure_msl&past_days=14&forecast_days=1&timezone=auto`)).json(), by = {}; j.hourly.time.forEach((t, i) => { const p = j.hourly.pressure_msl[i]; if (p != null) (by[t.slice(0, 10)] = by[t.slice(0, 10)] || []).push(p); });
+    const av = d => by[d] && by[d].reduce((a, b) => a + b) / by[d].length, td = MJ.ymd(new Date()); let c = 0; for (const d in by) if (d <= td && recs[d] && av(MJ.addDay(d, -1))) { const w = { mean: +av(d).toFixed(1), drop: +(av(MJ.addDay(d, -1)) - av(d)).toFixed(1) }; if (!recs[d].w || recs[d].w.drop !== w.drop) { recs[d].w = w; c++; } } if (c) local(); return true;
+  } catch { return false; }
+}
+$('wxb').onclick = () => { if (set.loc) { set.loc = null; saveSet(); drawSet(); return; } navigator.geolocation.getCurrentPosition(async p => { set.loc = [+p.coords.latitude.toFixed(1), +p.coords.longitude.toFixed(1)]; saveSet(); drawSet(); say(await weather() ? 'Air pressure is on.' : "Turned on, but the weather service didn't answer. It will retry."); }, () => say('Location was not allowed, so this stays off.')); };
+
+/* ---------- start ---------- */
+const TABS = [['check', 'Check in'], ['trend', 'Trends'], ['diary', 'Diary'], ['rep', 'Doctor'], ['set', 'Settings']];
+$('nav').innerHTML = TABS.map(t => `<button id="t-${t[0]}">${t[1]}</button>`).join(''); for (const [t] of TABS) $('t-' + t).onclick = () => { if (view === 'check') flush(); if (live) { mic.stop(); setLive(false); } if (view === 'check' && t !== 'check') open(kind); else if (view !== 'check' && t === 'check') open(kind); if (t !== 'trend') demo = false; show(t); scrollTo(0, 0); };
+function show(t) { view = t; for (const [x] of TABS) { $('v-' + x).hidden = x !== t; $('t-' + x).className = x === t ? 'on' : ''; $('t-' + x).setAttribute('aria-current', x === t ? 'page' : 'false'); } ({ check: drawCheck, trend: drawTrend, diary: drawDiary, rep: drawRep, set: drawSet })[t](); }
+addEventListener('pagehide', flush); let hid = 0, seen = MJ.logDate(Date.now());
+document.addEventListener('visibilitychange', () => { if (document.hidden) { hid = Date.now(); return flush(); } const t = MJ.logDate(Date.now()); if (view === 'check' && !live && date === seen && (t !== seen || pickKind() !== kind) && Date.now() - hid > 18e5) { date = t; open(pickKind()); } seen = t; weather(); });
+open(pickKind()); show('check'); cloud(); weather();
+if (!framed && 'serviceWorker' in navigator && /^http/.test(location.protocol)) { const l = document.createElement('link'); l.rel = 'manifest'; l.href = 'manifest.json'; document.head.append(l); const ic = document.createElement('link'); ic.rel = 'icon'; ic.href = 'icon.svg'; document.head.append(ic); navigator.serviceWorker.register('sw.js').catch(() => {}); if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); }
+}

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Migraine journal</title>
+<meta name="claude:search" content="A voice journal for tracking migraines. A person talks each morning and night, the app turns the words into sleep, pain, symptoms, medicine and food entries, and draws trend charts and a doctor report. Dark rose, low-glare screens with a sun and moon talk button. Also called a headache diary, symptom tracker or trigger finder.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#24161c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600&display=swap">
+<style>
+/* Low glare on purpose, in both themes: rose-brown like FL-41 migraine lenses, no white, no blue */
+:root{color-scheme:dark;--bg:#24161c;--band:#3a2029;--pan:#33212a;--line:#573a45;--ink:#f2ddd3;--dim:#c9a9a4;--rose:#ee7f86;--peach:#f2b48a;--plum:#a884b8;--on:#24161c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Lexend,system-ui,sans-serif;overflow-x:clip;padding-bottom:76px}
+h1,h2,h3,p{margin:0}h1{font-size:32px;line-height:1.08;font-weight:600;text-wrap:balance}h2{font-size:21px;line-height:1.2;font-weight:600}h3{font-size:16px;font-weight:600}
+.w{max-width:680px;margin:auto;padding:0 18px}.sm{font-size:14px;color:var(--dim)}
+button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;min-height:44px}
+:focus-visible{outline:3px solid var(--peach);outline-offset:2px}
+.b{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:9px 15px}.b.on,.b.go{background:var(--peach);border-color:var(--peach);color:var(--on);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,textarea,select{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:100%;min-height:44px}
+[hidden]{display:none!important}section{padding:26px 0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+
+<style>
+#sky{position:relative;background:var(--band);overflow:hidden;padding:18px 0 0;text-align:center}
+#sky svg.hill{pointer-events:none;display:block;width:100%;height:74px;margin-top:-46px;position:relative}
+#when{display:flex;justify-content:center;align-items:center;gap:4px;margin-bottom:8px}#when button{width:44px;font-size:22px}
+#disc{position:relative;width:148px;height:148px;border-radius:50%;margin:20px auto 0;background:radial-gradient(circle at 36% 30%,#ffd2a8,#ef9a78);color:#3a1c1c;display:grid;place-content:center;justify-items:center;gap:2px;font-weight:600;font-size:15px;box-shadow:0 0 0 14px #ffffff0a,0 0 0 32px #ffffff06;transition:transform .2s}
+.n #disc{background:radial-gradient(circle at 36% 30%,#f7e6da,#cdb1b4)}
+#disc.live{animation:br 1.8s ease-in-out infinite;background:radial-gradient(circle at 36% 30%,#ffb3ae,#e4666f)}
+@keyframes br{50%{box-shadow:0 0 0 24px #ee7f8633,0 0 0 46px #ee7f861a}}
+#seg{display:inline-flex;max-width:100%;background:var(--bg);border-radius:14px;padding:4px;margin-top:14px}#seg button{padding:6px 14px;border-radius:11px;font-size:15px}#seg .on{background:var(--ink);color:var(--on);font-weight:600}
+#red{background:#ffd9cf;color:#5a0f16;border-radius:14px;padding:16px;margin-bottom:18px}#red .call{display:block;background:#8d1420;color:#fff;font-size:21px;font-weight:600;text-align:center;padding:14px;border-radius:12px;margin:14px 0 4px;text-decoration:none}#redok{font-size:14px;text-decoration:underline;width:100%}
+.lk{color:var(--dim);font-size:15px;padding:0 8px;text-decoration:underline;text-underline-offset:3px}#err{color:var(--rose);font-size:15px}#err:not(:empty){margin-bottom:10px}#new:not(:empty){margin-bottom:14px}#new .sm{width:100%}#new .pill{border-color:var(--peach)}#gap{background:var(--pan);border-radius:14px;padding:10px 14px;margin-bottom:14px}#gap span{flex:1 1 150px}#say{resize:none}
+@media(max-height:720px){#disc{width:104px;height:104px;font-size:13px}#disc svg{width:28px;height:28px}#sky h1{font-size:27px}}
+#ask{background:var(--pan);border-radius:18px;padding:18px;margin-top:16px}#ask h2{margin-bottom:14px}#ask .row{margin-bottom:12px}
+#ask .num .b{padding:9px 0;width:48px}
+#ask .oth{flex-wrap:nowrap}#ask .oth input{flex:1;background:var(--bg)}
+#got{margin-top:22px}.pill{background:transparent;border:1px solid var(--line);border-radius:12px;padding:6px 12px;text-align:left;font-size:15px;line-height:1.3}.pill b{display:block;font-weight:400;font-size:13px;color:var(--dim)}
+</style>
+<main>
+<div id="v-check">
+ <div id="sky"><div class="w">
+  <div id="when"><button id="dprev" aria-label="Day before">‹</button><span id="dlab"></span><button id="dnext" aria-label="Day after">›</button></div>
+  <h1 id="hi"></h1>
+  <div id="seg"><button id="k-m">Morning</button><button id="k-a">Right now</button><button id="k-n">Night</button></div>
+  <button id="disc"><svg id="icm" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><svg id="ick" hidden width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg><span id="dtxt">Tap and talk</span></button>
+ </div><svg class="hill" viewBox="0 0 400 74" preserveAspectRatio="none" aria-hidden="true"><path d="M0 40Q90 8 190 36T400 22V74H0Z" fill="#2f1b23"/><path d="M0 56Q120 30 240 54T400 46V74H0Z" fill="#24161c"/></svg></div>
+ <section class="w" style="padding-top:12px">
+  <div id="red" role="alert" hidden><div id="redm"><b>This could be an emergency.</b> New or sudden weakness, numbness, a drooping face, trouble speaking or seeing, fainting, chest pain, trouble breathing, a stiff neck with fever, or the worst headache ever needs help right now.<a class="call" href="tel:911">Call 911</a></div><div id="redc" hidden><b>I'm sorry it's this hard right now.</b> If you might hurt yourself or don't want to be alive, please talk to someone now. You can call or text 988, day or night. If you're in danger, call 911.<a class="call" href="tel:988">Call 988</a><a class="call" href="sms:988">Text 988</a></div><button id="redok">A doctor has told me this is my usual migraine</button></div>
+  <div id="gap" class="row" hidden><span id="gapt"></span><button class="b" id="gapy">Fill it in</button><button class="lk" id="gapn">Not now</button></div>
+  <p id="nomic" class="sm" hidden style="text-align:center;margin-bottom:8px">This app can't use the microphone directly. To talk, tap the box below, then the microphone key on your keyboard.</p>
+  <p id="live" class="sm" aria-live="polite" style="text-align:center;min-height:24px"></p>
+  <div id="new" class="row" aria-live="polite"></div>
+  <textarea id="say" rows="2" aria-label="What you said" placeholder=""></textarea>
+  <div id="ask"></div>
+  <div id="got"><h3 id="goth"></h3><div class="row" id="pills" style="margin-top:10px"></div></div>
+  <p class="sm" style="margin-top:16px"><span id="stat" aria-live="polite"></span> <span id="priv"></span></p>
+ </section>
+</div>
+
+<style>
+#v-trend .chart{margin:16px 0 4px;touch-action:pan-y}#chart{display:block;width:100%}
+#tip{background:var(--pan);border-radius:12px;padding:10px 14px;font-size:15px;min-height:46px}
+.key span{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:14px}.key i{width:12px;height:12px;border-radius:3px}
+.f{padding:14px 0;border-bottom:1px solid var(--line)}.f .t{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-bottom:8px}.f .t span{font-size:14px;color:var(--peach);text-align:right}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) 122px;gap:10px;align-items:center;font-size:14px;margin-top:5px}.bar u{display:block;background:var(--pan);height:14px;border-radius:4px;text-decoration:none;overflow:hidden}.bar i{display:block;height:100%;background:var(--rose);border-radius:4px}.bar.z i{background:var(--plum)}
+.big{font-size:40px;font-weight:600;line-height:1}.demo{background:var(--peach);color:var(--on);border-radius:12px;padding:10px 14px;margin-bottom:16px;font-size:15px}
+</style>
+<div id="v-trend" hidden><section class="w"><div id="trend"></div></section></div>
+<style>
+.day{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:12px;width:100%;text-align:left;padding:14px 0;border-bottom:1px solid var(--line);align-items:center}.dot{width:14px;height:14px;border-radius:4px;background:var(--line)}
+#rep table{width:100%;border-collapse:collapse;margin:10px 0 22px;font-size:15px}#rep td,#rep th{text-align:left;padding:8px 6px 8px 0;border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}#rep th{color:var(--dim);font-size:14px}#rep h2{margin-top:26px}#rep ul{padding-left:20px;margin:10px 0}
+#v-set label{display:block;margin:18px 0 6px}.ck{display:flex!important;gap:12px;align-items:center;min-height:44px;margin:6px 0!important}.ck input{width:22px;min-height:22px;accent-color:var(--peach)}#v-set h2{margin:30px 0 6px}
+.mr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:14px}.mr input{grid-column:1/-1}
+nav{position:fixed;inset:auto 0 0;background:#1b1015;border-top:1px solid var(--line);z-index:5}nav div{display:flex;max-width:680px;margin:auto}nav button{flex:1 1 auto;white-space:nowrap;padding:10px 1px 12px;font-size:clamp(12.5px,3.6vw,14px);color:var(--dim);min-height:60px}nav .on{color:var(--peach);font-weight:600;box-shadow:inset 0 3px var(--peach)}
+@media print{:root{--bg:#fff;--ink:#000;--dim:#333;--line:#999;--pan:#fff}nav,.np{display:none!important}body{padding:0}}
+</style>
+<div id="v-diary" hidden><section class="w"><h1>Diary</h1><p class="sm" style="margin:8px 0 14px">Tap a day to read it, fix it or fill it in.</p><input id="find" type="search" placeholder="Search your words" aria-label="Search the diary"><div id="days"></div></section></div>
+<div id="v-rep" hidden><section class="w" id="rep"></section></div>
+<div id="v-set" hidden><section class="w">
+ <h1>Settings</h1>
+ <label for="s-name">First name</label><input id="s-name" autocomplete="off">
+ <label class="ck"><input type="checkbox" id="s-period"> Ask about periods</label>
+ <label class="ck" id="l-aloud"><input type="checkbox" id="s-aloud"> Read questions aloud and listen for the answer</label>
+ <h2>Your medicines</h2><p class="sm">Add each one so the app knows it by name. The type sets the overuse limit; a pharmacist can say which it is.</p><div id="medrows"></div><button class="b" id="medadd" style="margin-top:10px">Add a medicine</button>
+ <div id="ownbox" hidden><h2>Buttons you added</h2><p class="sm">Tap one to remove it. Past answers stay.</p><div class="row" id="ownrows" style="margin-top:10px"></div></div>
+ <h2>Reminders</h2><p class="sm">Adds two repeating alerts to the phone's calendar.</p>
+ <div class="row" style="margin-top:10px"><input style="flex:1 1 150px" type="time" id="s-am" aria-label="Morning reminder"><input style="flex:1 1 150px" type="time" id="s-pm" aria-label="Night reminder"></div><button class="b go" id="ics" style="margin-top:10px">Add to calendar</button>
+ <div id="wx"><h2>Air pressure</h2><p class="sm">Some studies link falling pressure to migraines. This uses a rough location, within about 7 miles, and asks open-meteo.com for the pressure.</p><button class="b" id="wxb" style="margin-top:10px">Turn on</button></div>
+ <h2>Backup</h2><p class="sm" id="where"></p><div class="row" style="margin-top:10px"><button class="b" id="bak">Save a backup</button><button class="b" id="csv">Save a spreadsheet</button><button class="b" id="res">Restore a backup</button><input type="file" id="resf" accept=".json,application/json" hidden></div>
+ <h2>Erase</h2><button class="b" id="del" style="margin-top:6px">Erase everything</button>
+ <p class="sm" id="smsg" aria-live="polite" style="margin-top:14px"></p>
+ <p class="sm" style="margin-top:26px">This journal finds patterns. It can't diagnose anything, and a pattern isn't proof of a cause. Don't start, stop or change a medicine because of it without asking your doctor.</p>
+</section></div>
+</main>
+<nav><div id="nav"></div></nav>
+<script src="core.js"></script><script src="app.js"></script>
+</body></html>
