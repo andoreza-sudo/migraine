@@ -26,11 +26,11 @@ function fields(kind, meds, own) {
     skip: { ...YN, description: 'yes = she skipped a meal or ate very late. no = she ate normally.' },
     urgent: { type: 'array', items: { type: 'string', enum: URG }, description: 'Danger signs in HER, now or today: worst = worst or sudden explosive headache; droop = face drooping; speech = trouble speaking or garbled words; numb = numbness or tingling of face, arm, leg or one side; weak = weakness or a limb not working; faint = fainting or seizure; vision = lost or double vision; chest = chest pain or trouble breathing; fever = fever with stiff neck; crisis = wanting to die or hurt herself. Empty if none. Figures of speech such as "dead tired" do not count.' }
   };
-  if (kind !== 'a') Object.assign(f, { sleep: num('Hours slept last night. Work it out from bedtime and wake time if she gives those.'), sq: pick(['bad', 'ok', 'good']) });
+  if (kind !== 'a') Object.assign(f, { sleep: num('Hours slept last night. Work it out from bedtime and wake time if she gives those.'), sq: { ...pick(['bad', 'ok', 'good']), description: 'bad = up a lot or could not sleep, ok = woke once or twice, good = slept well.' } });
   if (kind === 'n') Object.assign(f, {
     dis: { ...pick(['none', 'little', 'lot', 'stopped']), description: 'How much the migraine or headache got in the way. stopped = in bed, missed work.' },
-    stress: pick(['low', 'medium', 'high']), caf: num('Coffees, teas, sodas and energy drinks she had, total. 0 if she says none.'), alc: num('Alcoholic drinks she had. 0 if she says none.'),
-    prev: { ...pick(['took', 'missed', 'nohave']), description: 'Her daily or preventive medicine.' }, water: pick(['little', 'some', 'plenty']), move: { ...YN, description: 'Exercise, including a walk.' }, period: { ...YN, description: 'On her period now.' },
+    stress: { ...pick(['low', 'medium', 'high']), description: 'low = calm day, medium = busy but handled it, high = tense, upset or overwhelmed.' }, caf: num('Coffees, teas, sodas and energy drinks she had, total. A large coffee counts as 2. 0 if she says none.'), alc: num('Alcoholic drinks she had. 0 if she says none.'),
+    prev: { ...pick(['took', 'missed', 'nohave']), description: 'Her daily or preventive medicine.' }, water: { ...pick(['little', 'some', 'plenty']), description: 'little = under 32 ounces, some = 32 to 55, plenty = 56 or more. A glass or cup is 8 ounces, a bottle 17. Without an amount, go by her words.' }, move: { ...YN, description: 'Exercise, including a walk.' }, period: { ...YN, description: 'On her period now.' },
     expo: list(MJ.EXPO.map(s => s[0]).concat(own.expo), 'Things around her: ' + MJ.EXPO.map(s => s[0] + ' = ' + s[1]).join(', ') + '.'), food: list(MJ.FOOD.map(s => s[0]).concat(own.food), 'Foods: ' + MJ.FOOD.map(s => s[0] + ' = ' + s[1]).join(', ') + '.')
   });
   return f;
