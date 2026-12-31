@@ -41,6 +41,7 @@ const PREV = /propranolol|propranalol|propane? all|propanol\w*|top(?:a|era|ira) 
 const FOOD = [['choc', 'Chocolate', /chocolate/], ['cheese', 'Aged cheese', /(aged|blue|sharp|pimento) cheese|parmesan|cheddar|brie|gouda|feta|cheese board/], ['meat', 'Processed meat', /bacon|hot ?dogs?|deli meat|lunch ?meat|salami|pepperoni|sausage|ham\b/], ['msg', 'Takeout or MSG', /msg|takeout|take out|chinese food|fast food|ramen/], ['citrus', 'Citrus', /oranges?\b|grapefruit|lemons?|citrus/], ['nuts', 'Nuts', /\bnuts\b|peanuts?|peanut butter|almonds?/], ['sweet', 'Artificial sweetener', /diet (coke|soda|pepsi)|aspartame|sweetener|sugar free/]];
 const EXPO = [['bright', 'Bright light or glare', /glare|lights?( [a-z]+){0,5} (so|too|really) bright|bright (light|lights|sun|store|screen)s?|fluorescent/], ['odor', 'Strong smell or smoke', /diesel|sealer|epoxy|paint thinner|exhaust|(smell\w*|fumes?|breathing)( of| from| in)?( the| that| all that)? paint|paint(ing)?( [a-z]+){0,3} (fumes?|smell\w*|stinks?|stunk)|fume|perfume|cologne|fumes|smoke|(?:strong|weird|bad) smells?|candles?|cleaning (chemicals|products)/], ['noise', 'Loud noise', /loud/], ['screen', 'Long screen time', /(screen|computer|phone) (all day|time)|all day (on|at) (the|my) (computer|screen|phone)/], ['travel', 'Travel', /travel\w*|flew|flight(?! of)|long drive|drove (for )?\d+ hours?|road trip/], ['weather', 'Storm or big weather change', /storm\w*|thunder(?!clap)\w*|weather (chang\w*|shift\w*)|(cold|warm) front/]];
 const FEELS = [['side', 'On one side', /(?<!other )(?<!(?:vision|eyes|mouth|face|lights)\b[^.]{0,30})\b(?:one|left|right) side\b(?! of (?:my |the )?(?:face|body|neck|back|chest|road|street))(?! (?:(?:went|is|was|feels|felt|got|has gone) )?(?:numb|weak|tingl|limp|heavy))|one sided|behind (?:my |the |one )?(?:left |right |one )?eye\b|(?:left|right) temple\b/], ['throb', 'Throbbing or pounding', /throb\w*|pound(?:s|ed|ing)\b|pulsing|pulsat\w*/], ['move', 'Worse when I move', /worse (?:when(?:ever)? |if |with |every time )(?:i |i'm )?(?:\w+ )?(?:mov\w*|walk\w*|bend\w*|climb\w*|stairs|stand\w*|activity|exercise)|(?:moving|movement|walking|stairs|bending)( [a-z]+){0,3} (?:makes|made|make) it (?:so much |a lot )?worse|hurts? to move/], ['press', 'Pressure or a tight band', /tight band|(?:head|skull) (?:is |was |feels |felt )?(?:in a vise|squeez\w*|full of pressure)|pressure (?:in|on|around|behind) (?:my |the )?(?:head|eyes?|forehead|sinus\w*)|(?:feels|felt)( like)? (?:a lot of )?pressure/]];
+const odd = v => !!v.limb || (v.sym || []).some(s => ['aura', 'numb', 'weak', 'speech'].includes(s));
 const pairs = a => a.map(x => [x[0], x[1]]);
 const YN = [[1, 'Yes'], [0, 'No']];
 const has = (v, D) => [D && D.kind, v.kind].some(k => ['head', 'body', 'mig', 'other'].includes(k));
@@ -60,6 +61,9 @@ const Q = [
   { id: 'meds', k: 'mna', s: 'Rescue medicine', q: 'Did you take anything to stop it?', t: 'multi', o: null, show: (v, D) => has(v, D) || (v.meds && v.meds.length) },
   { id: 'relief', k: 'mna', s: 'Relief', q: 'How much did the medicine help?', o: [[0, 'Not at all', 'No change'], [1, 'A little', 'Took the edge off'], [2, 'Mostly', 'Still there, but manageable'], [3, 'It stopped it', 'Completely gone']], show: (v, D) => (v.meds && v.meds.length) || (D && D.meds && D.meds.length) },
   { id: 'pf', k: 'mn', s: '2 hours after medicine', q: 'Were you pain-free, or symptom-free, 2 hours after the medicine?', o: [[1, 'Yes, and it stayed gone'], [2, 'Yes, but it came back'], [0, 'No']], show: v => v.relief >= 2 && !!(v.meds && v.meds.length) },
+  // asked only on a day with a one-sided, vision, speech or numb symptom: doctors use length and onset to tell aura from something urgent
+  { id: 'ev', k: 'mna', s: 'How long that lasted', q: 'You mentioned vision, speech, numbness, or one arm, leg or side of your face. How long did that part last?', o: [[1, 'Under 5 minutes'], [2, '5 to 60 minutes'], [3, 'Over an hour'], [4, 'Still there']], show: v => odd(v) },
+  { id: 'evs', k: 'mna', s: 'How that started', q: 'And how did it come on?', o: [[1, 'All at once'], [2, 'Built up over minutes'], [3, 'Not sure']], show: v => odd(v) },
   { id: 'dis', k: 'n', s: 'Got in the way', q: 'How much did it get in the way of your day?', o: [[0, 'Not at all', 'Did everything I planned'], [1, 'A little', 'Slower, but got it done'], [2, 'A lot', 'Did less than half, or had to lie down'], [3, 'Stopped my day', 'In bed, or missed work or plans']], show: has },
   { id: 'stress', k: 'n', s: 'Stress', q: 'How stressful was today?', o: [[1, 'Low', 'Calm, easy day'], [2, 'Medium', 'Busy or worried, but handled it'], [3, 'High', 'Tense, upset or overwhelmed']] },
   { id: 'skip', k: 'n', s: 'Skipped a meal', q: 'Did you skip a meal or eat very late?', o: YN },
@@ -74,7 +78,7 @@ const Q = [
     s: 'Food', q: 'Did you eat any of these today?', t: 'multi', o: pairs(FOOD) }
 ];
 const medList = cust => (cust || []).filter(m => m.name && m.cls !== 'p').map(m => [m.name, m.cls]).concat(MEDS.map(m => [m[0], m[1]]));
-function questions(kind, v, D, set) { return Q.filter(q => q.k.includes(kind) && (!q.set || set[q.set]) && !(q.id === 'prev' && kind === 'm' && set.pn) && (!q.show || q.show(v, D, kind, q.id))); }
+function questions(kind, v, D, set) { return Q.filter(q => q.k.includes(kind) && (!q.set || set[q.set]) && !(q.id === 'prev' && (kind === 'm' && set.pn || daily(set.meds).length)) && (!q.show || q.show(v, D, kind, q.id))); }
 
 /* ---------- speech ---------- */
 const NUM = { zero: 0, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
@@ -215,6 +219,7 @@ function parse(text, kind, cust, back, last) {
     else if (/(?:migraine|headache|dizz\w*|vertigo|it) (?:was |lasted |hung around |hurt )?(?:all|the whole|the entire) (?:day|night)|all day (?:migraine|headache)/.test(t)) v.dur = 3;
     const fe = pick(t, FEELS); if (fe.length && v.kind !== 'body' && (v.kind || last && RANK[last] >= 1 || kind === 'a')) v.feel = fe;
   }
+  if (limbs(text).length) v.limb = 1;
   const all = (cust || []).filter(c => c.name && c.cls !== 'p').map(c => [c.name, c.cls, new RegExp(c.name.toLowerCase().replace(/[^a-z0-9 ]/g, '.').trim())]).concat(MEDS);
   const meds = all.filter(x => { if (find(t, x[2]) !== 1) return false; const k = new RegExp('\\b(?:' + x[2].source + ')').exec(t), a = k ? t.slice(k.index + k[0].length, k.index + k[0].length + 24) : ''; return !/^ (no|none)(?= ?[.,]|$| not)|^ not (needed|today|necessary)/.test(a); }).map(x => x[0]);
   if (meds.length) v.meds = meds;
@@ -336,10 +341,18 @@ const pad = n => String(n).padStart(2, '0');
 const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const addDay = (s, n) => { const [y, m, d] = s.split('-').map(Number); return ymd(new Date(y, m - 1, d + n)); };
 const logDate = now => { const d = new Date(now); if (d.getHours() < 4) d.setDate(d.getDate() - 1); return ymd(d); }; // 1 a.m. still belongs to yesterday
+const clock = t => { const [h, m] = t.split(':'); return `${+h % 12 || 12}:${m} ${+h < 12 ? 'AM' : 'PM'}`; };
+// Ticked medicines for one day: { log: [[name, "08:05", dose]], skip: [name] }. prev and meds are worked out so the rest of the app needs no special case
+const daily = meds => (meds || []).filter(m => m.name && m.cls === 'p' && m.per !== 0);
+function settle(med, meds) {
+  const o = { log: med.log || [], skip: med.skip || [] }, P = daily(meds), n = m => o.log.filter(l => l[0] === m.name).length, pn = new Set((meds || []).filter(m => m.cls === 'p').map(m => m.name)), rs = [...new Set(o.log.map(l => l[0]).filter(x => !pn.has(x)))];
+  if (P.some(m => o.skip.includes(m.name))) o.prev = 0; else if (P.length && P.every(m => n(m) >= (m.per || 1))) o.prev = 1;
+  if (rs.length) o.meds = rs; return o.log.length || o.skip.length ? o : null;
+}
 function merge(r) { // one flat day out of its check-ins
-  const o = { d: r.d, any: !!(r.m || r.n || r.a) }, parts = [r.m, r.a, r.n].filter(Boolean);
+  const o = { d: r.d, any: !!(r.m || r.n || r.a || r.med) }, parts = [r.m, r.a, r.n, r.med].filter(Boolean); // ticked medicines come last, so a tick beats a guess from speech
   for (const p of parts) for (const k in p) {
-    if (k === 'text' || k === 't' || k === 'sk' || k === 'fx' || p[k] == null || p[k] === 'other' && k !== 'kind') continue; // an answer in her own words is kept, but never counted as a yes or no
+    if (k === 'log' || k === 'skip' && p === r.med || k === 'text' || k === 't' || k === 'sk' || k === 'fx' || p[k] == null || p[k] === 'other' && k !== 'kind') continue; // an answer in her own words is kept, but never counted as a yes or no
     if (k === 'note') { o.note = { ...o.note, ...p.note }; continue; }
     if (k === 'kind') { if (o.kind == null || RANK[p.kind] > RANK[o.kind]) o.kind = p.kind; }
     else if (k === 'pain') o.pain = Math.max(o.pain || 0, p.pain);
@@ -348,6 +361,7 @@ function merge(r) { // one flat day out of its check-ins
     else o[k] = p[k];
   }
   if (r.w) o.drop = r.w.drop;
+  if (r.med && r.med.log && r.med.log.length) o.log = r.med.log.map(l => `${l[0]}${l[2] ? ' ' + l[2] : ''}${l[1] ? ' ' + clock(l[1]) : ''}`);
   o.early = r.m && (!r.m.kind || r.m.kind === 'none') ? r.m.sym || [] : null; // felt before anything started
   o.att = o.kind == null || o.kind === 'other' ? null : o.kind === 'mig' || o.kind === 'body';
   return o;
@@ -447,8 +461,12 @@ const BG = [
   ['pos', 'Do they come on or change a lot when you stand up or lie down?'],
   ['cgh', 'Are they set off by coughing, sneezing, straining or exercise?'],
   ['ill', 'Any history of cancer or a weak immune system?'],
-  ['prg', 'Pregnant, or had a baby in the last 3 months?']];
-const FLAGS = { old: 'Headaches first started after age 50', chg: 'Headaches have clearly changed in the last few months', pos: 'Headaches change with standing up or lying down', cgh: 'Headaches set off by coughing, straining or exercise', ill: 'History of cancer or a weak immune system', prg: 'Pregnant or recently had a baby' };
+  ['prg', 'Pregnant, or had a baby in the last 3 months?'],
+  ['plan', 'Could you become pregnant, or are you planning to?', 'Some preventive medicines can harm a baby.'],
+  ['hrt', 'Ever had heart disease, a stroke, a mini-stroke or high blood pressure?', 'Some migraine medicines are not safe with these.']];
+// In her own words, once. All optional
+const BGT = [['age', 'Age', 'Like 44', 3], ['bef', 'Headache days in a usual month before this journal', 'A rough number', 40], ['tried', 'Migraine medicines you tried before, and why you stopped', 'Like propranolol, made me dizzy', 400], ['oth', 'Other medicines and vitamins you take', 'Anything not on your list above', 400], ['cond', 'Other health conditions', 'Like asthma or anxiety', 300], ['bp', 'Last blood pressure, if you know it', 'Like 122 over 78', 40]];
+const FLAGS = { old: 'Headaches first started after age 50', chg: 'Headaches have clearly changed in the last few months', pos: 'Headaches change with standing up or lying down', cgh: 'Headaches set off by coughing, straining or exercise', ill: 'History of cancer or a weak immune system', prg: 'Pregnant or recently had a baby', hrt: 'History of heart disease, stroke, mini-stroke or high blood pressure' };
 // Counts over the last 3 months, in the way the MIDAS questionnaire adds them up
 const MID = ['Days you missed work or school', 'Other days when you got half or less done at work or school', 'Days you did no housework', 'Other days when you got half or less of the housework done', 'Days you missed family, social or fun plans'];
 const grade = n => n <= 5 ? 'little or no disability' : n <= 10 ? 'mild disability' : n <= 20 ? 'moderate disability' : 'severe disability';
@@ -475,6 +493,9 @@ function week(D, own) { // D ends today and is at least 30 days long
   same = same.sort((a, b) => a[1] - b[1]).slice(0, 2).map(x => x[0]);
   return { now: sm(W), was: sm(P), starts: st.length, same };
 }
+function knownMed(name) { // "imitrex" -> its list name and type, so a tick and a spoken name count as the same medicine
+  const t = String(name).toLowerCase(); for (const m of MEDS) if (new RegExp(m[2].source).test(t)) return { name: m[0], cls: m[1] }; for (const [n, re] of PNAMES) if (re.test(t)) return { name: n, cls: 'p' }; return null;
+}
 /* ---------- the report ----------
    One list of sections, shown on the phone, printed, and copied as text, so all three always say the same thing.
    Rules learned from review: headache days come first, no-headache days are counted apart, an unlogged day is never a zero, and one-sided body symptoms go at the very top. */
@@ -494,35 +515,41 @@ function report(recs, set, today) {
   const add = (id, title, o) => S.push({ id, title, ...o }), b = set.bg || {}, log = set.log || [];
   const isH = x => x.kind === 'mig' || x.kind === 'head', names0 = [...new Set(rd.flatMap(rm))], lim = rd.some(x => rm(x).some(m => cls[m] === 't')) ? 10 : 15, ov = s => s.filter(x => rm(x).some(m => cls[m] !== 'o')).length;
   // 1. what a doctor must not miss
+  const evt = ds => { const X = ds.map(d => D.find(x => x.d === d)), c = (k, l) => l.map((w, i) => [w, X.filter(x => x[k] === i + 1).length]).filter(x => x[1]).map(x => `${x[0]}${ds.length > 1 ? ` (${x[1]})` : ''}`).join(', '), a = c('ev', ['under 5 minutes', '5 to 60 minutes', 'over an hour', 'still there when recorded']), z = c('evs', ['all at once', 'over minutes', '']).replace(/, \(\d+\)$|^ ?\(\d+\)$/, ''); return (a ? ` Lasted ${a}.` : ' Length not recorded.') + (z ? ` Came on ${z}.` : ''); };
   const top = [], L = {}; for (const x of D) if (x.any) for (const [p, f] of limbs(at(x.d))) { const e = L[p] = L[p] || { d: [], f: new Set(), nh: 0 }; e.d.push(x.d); f && f.split(', ').forEach(z => e.f.add(z)); if (x.kind === 'body' || x.kind === 'none') e.nh++; }
-  for (const p in L) { const e = L[p], N = e.d.length; top.push(`${p[0].toUpperCase() + p.slice(1)} ${[...e.f].join(', ') || 'symptoms'} on ${pl(N, 'day')}: ${dates(e.d)}.${e.nh === N ? ' No headache on ' + (N === 1 ? 'that day.' : 'those days.') : e.nh ? ` No headache on ${e.nh} of them.` : ''}`); }
+  for (const p in L) { const e = L[p], N = e.d.length; top.push(`${p[0].toUpperCase() + p.slice(1)} ${[...e.f].join(', ') || 'symptoms'} on ${pl(N, 'day')}: ${dates(e.d)}.${e.nh === N ? ' No headache on ' + (N === 1 ? 'that day.' : 'those days.') : e.nh ? ` No headache on ${e.nh} of them.` : ''}${evt(e.d)}`); }
   const tri = names0.filter(m => /triptan/i.test(m)), flagged = new Set(Object.values(L).flatMap(e => e.d)), how1 = d => { const x = D.find(z => z.d === d); return isH(x) ? 'with headache' : x.kind === 'none' || x.kind === 'body' ? 'no headache' : 'headache not recorded'; };
   if (Object.keys(L).length) { const ds = [...flagged], r = ds.filter(d => rm(D.find(x => x.d === d)).length), called = ds.filter(d => D.find(x => x.d === d).att).length; top.push(`${called ? `The patient called ${called === ds.length ? (ds.length === 1 ? 'that day' : 'those days') : `${called} of those days`} migraine. The cause is not known. ` : ''}${r.length ? `Rescue medicine was taken on ${dates(r)}.` : 'No rescue medicine recorded ' + (ds.length === 1 ? 'that day.' : 'on those days.')}${tri.length ? ` Takes a triptan at other times: ${tri.join(', ')}.`.replace(' at other times', r.length ? '' : ' at other times') : ''}`); }
   const U = {}; for (const x of urgentDays(recs, D.map(x => x.d), set.meds).reverse()) for (const s of x.s) { if (Object.values(L).some(e => e.d.includes(x.d)) && /numb|weakness/.test(s)) continue; (U[s] = U[s] || []).push(x.d); flagged.add(x.d); }
-  for (const s in U) top.push(`${s[0].toUpperCase() + s.slice(1)} on ${pl(U[s].length, 'day')}: ${U[s].map(d => `${sd(d)} (${how1(d)})`).join(', ')}.`);
+  for (const s in U) top.push(`${s[0].toUpperCase() + s.slice(1)} on ${pl(U[s].length, 'day')}: ${U[s].map(d => `${sd(d)} (${how1(d)})`).join(', ')}.${/speaking|numb|weak|vision|face/.test(s) ? evt(U[s]) : ''}`);
   const sy = k => D.filter(x => (x.sym || []).includes(k)), au = sy('aura'), nu = sy('numb').filter(x => !flagged.has(x.d)), nl = log.find(e => e.what === 'side' && /numb|tingl/i.test(e.note || ''));
-  if (au.length) top.push(`Zigzags, flashing lights or blind spots on ${pl(au.length, 'day')}: ${dates(au.map(x => x.d))}. Possible aura.`);
+  if (au.length) top.push(`Zigzags, flashing lights or blind spots on ${pl(au.length, 'day')}: ${dates(au.map(x => x.d))}. Possible aura.${evt(au.map(x => x.d))}`);
   au.concat(nu).forEach(x => flagged.add(x.d));
   if (nu.length) top.push(`Numbness or tingling on ${pl(nu.length, 'day')}: ${dates(nu.map(x => x.d))}.${nl ? ` The patient logged this as a side effect of ${nl.name}.` : ''}`);
   { const o = ov(D.slice(-30)); if (o >= lim) top.push(`${lim === 10 ? 'Triptans or combination painkillers' : 'Painkillers'} on ${o} of the last 30 days. ${lim} or more days a month, for over 3 months, can itself cause headaches.`); }
   if (D.some(x => x.dur === 5)) top.push(`An attack lasted more than 3 days: ${dates(D.filter(x => x.dur === 5).map(x => x.d))}.`);
   for (const k in FLAGS) if (b[k] === 1) top.push(FLAGS[k] + (k === 'chg' && b.chgt ? ': ' + b.chgt : '') + '.');
   if (b.est === 1) top.push('Uses birth control or hormones with estrogen.' + (au.length ? ' Possible aura is listed above.' : ''));
-  if (top.length) add('top', 'Look at this first', { list: top, strong: 1, note: 'Taken from the patient\'s own words. Start, length and other symptoms were not always recorded, so please ask.' });
+  if (top.length) add('top', 'Look at this first', { list: top, strong: 1, note: 'Taken from the patient\'s own words.' });
   // 2. the numbers. A month needs 10 answered days to get a column
   const seg = [[60, 89], [30, 59], [0, 29]].map(([a, z]) => D.filter(x => x.d <= addDay(to, -a) && x.d >= addDay(to, -z))), use = seg.map((s, i) => [s, ['61 to 90 days ago', '31 to 60 days ago', 'Last 30 days'][i]]).filter(([s]) => s.filter(x => x.att != null).length >= 10); const cols = use.length > 1 ? use : [[D, `${sd(from)} to ${sd(to)}`]];
   const avg = s => { const p = s.filter(x => isH(x) && x.pain != null).map(x => x.pain); return p.length ? `${(p.reduce((x, y) => x + y) / p.length).toFixed(1)} of 10 (${pl(p.length, 'day')})` : 'not given'; };
   add('sum', 'In short', { head: ['', ...cols.map(c => c[1])], rows: [['Days answered', s => `${s.filter(x => x.att != null).length} of ${s.length}`], ['Headache days', s => s.filter(isH).length], ['Days called migraine, no headache', s => s.filter(x => x.kind === 'body').length], ['Separate attacks', s => attacks(s).length], ['Worst pain on headache days, average', avg], ['Days stopped or badly limited', s => s.filter(x => x.dis >= 2 && x.kind && x.kind !== 'none').length], ['Rescue medicine days', s => s.filter(x => rm(x).length).length], [lim === 10 ? 'Triptan or painkiller days (usual limit 10 a month)' : 'Painkiller days (usual limit 15 a month)', ov]].map(([l, f]) => [l, ...cols.map(c => String(f(c[0])))]) });
-  const pv = (set.meds || []).filter(m => m.cls === 'p' && m.name).map(m => m.name), miss = D.filter(x => x.prev === 0), pvl = []; if (pv.length) pvl.push(`Daily medicine: ${pv.join(', ')}. ${miss.length ? `Not taken on ${pl(miss.length, 'day')}: ${dates(miss.map(x => x.d))}.` : 'No missed days recorded.'}`);
+  const pv = (set.meds || []).filter(m => m.cls === 'p' && m.name).map(m => m.name), miss = D.filter(x => x.prev === 0), pvl = []; for (const m of (set.meds || []).filter(m => m.cls === 'p' && m.name)) {
+    const nm = m.name + (m.dose ? ' ' + m.dose : ''), per = m.per == null ? 1 : m.per, K = { t: [], p: [], x: [], u: [] };
+    for (const x of D) { const g = recs[x.d] && recs[x.d].med || {}, c = (g.log || []).filter(l => l[0] === m.name).length; if (per === 0) { if (c) K.t.push(x.d); continue; } if ((g.skip || []).includes(m.name)) K.x.push(x.d); else if (c >= per) K.t.push(x.d); else if (c) K.p.push(x.d); else if (g.prev == null && x.prev === 1) K.t.push(x.d); else if (g.prev == null && x.prev === 0) K.x.push(x.d); else if (!m.since || x.d >= m.since) K.u.push(x.d); }
+    pvl.push(per === 0 ? `${nm}, not daily: ${K.t.length ? 'taken ' + dates(K.t) : 'none recorded in this period'}.` : `${nm}, ${['', 'once', 'twice', '3 times'][per]} a day: taken on ${pl(K.t.length, 'day')}${K.p.length ? `, only part of the day's doses on ${dates(K.p)}` : ''}, ${K.x.length ? `missed on ${K.x.length} (${dates(K.x)})` : 'none marked missed'}${K.u.length ? `, not recorded on ${K.u.length}` : ''}.`);
+  }
   const E = medEffect(recs, log, to); for (const e of log.slice().sort((x, y) => x.d < y.d ? -1 : 1)) { const x = E.find(z => z.d === e.d && z.name === e.name && z.what === e.what), w = { start: 'Started', stop: 'Stopped', dose: 'Changed dose of', side: 'Side effect from' }[e.what]; pvl.push(`${sd(e.d)}: ${w.toLowerCase()} ${e.name}${e.note ? ', ' + e.note : ''}.${!x ? '' : x.ok ? ` Migraine days per 30 days: ${x.b.r.toFixed(1)} before, ${x.a.r.toFixed(1)} after (${x.b.n} and ${x.a.n} days answered).` : ' Too soon to compare before and after.'}`); }
   if (pvl.length) add('prev', 'Daily medicine and changes', { list: pvl, note: log.some(e => e.what !== 'side') ? 'Preventive medicines often need 2 to 3 months to show their effect.' : '' });
+  const yn = (k, l) => b[k] == null ? '' : `${l}: ${['no', 'yes', 'not sure'][b[k]]}`, bl = [BGT.slice(0, 2).filter(x => b[x[0]]).map(x => `${x[1]}: ${b[x[0]]}`).join('. '), [yn('est', 'Estrogen in birth control or hormones'), yn('plan', 'Could become pregnant or planning to'), yn('hrt', 'Heart disease, stroke or high blood pressure')].filter(Boolean).join('. '), ...BGT.slice(2).filter(x => b[x[0]]).map(x => `${{ tried: 'Migraine medicines tried before', oth: 'Other medicines and vitamins', cond: 'Other conditions', bp: 'Last blood pressure' }[x[0]]}: ${b[x[0]]}`)].filter(Boolean); if (bl.length) add('bg', 'Background', { list: bl.map(x => /[.!?]$/.test(x) ? x : x + '.') });
   // 3. one square per day
   add('cal', 'Day by day', { cal: D.map(x => ({ d: x.d, k: !x.any || x.att == null && !x.kind ? '' : isH(x) ? 'h' : x.kind === 'body' ? 'b' : 'c', p: isH(x) ? x.pain : null, m: rm(x).length > 0, per: x.period === 1, miss: x.prev === 0, fl: flagged.has(x.d) })) });
   // 4. medicine
-  const names = names0, came = x => /came (right |straight )?back|returned|wore off/.test(at(x.d)), R = names.map(m => { const u = rd.filter(x => rm(x).includes(m)), solo = u.filter(x => rm(x).length === 1), w = solo.filter(x => x.relief != null), c = k => w.filter(x => x.relief === k).length, o = [[3, 'gone'], [2, 'mostly helped'], [1, 'helped a little'], [0, 'did nothing']].map(([k, l]) => c(k) ? `${l} ${c(k)}` : '').filter(Boolean), cb = solo.filter(came).length, un = solo.length - w.length;
-    return [m, String(u.length), [o.join(', '), cb ? `came back later ${cb}` : '', un ? `result not given ${un}` : '', u.length - solo.length ? `taken with another medicine ${u.length - solo.length}` : ''].filter(Boolean).join('; ')]; }).sort((x, y) => y[1] - x[1]);
+  const names = names0, ds = n => { const m = (set.meds || []).find(x => x.name === n); return n + (m && m.dose ? ' ' + m.dose : ''); }, came = x => /came (right |straight )?back|returned|wore off/.test(at(x.d)), R = names.map(m => { const u = rd.filter(x => rm(x).includes(m)), solo = u.filter(x => rm(x).length === 1), w = solo.filter(x => x.relief != null), c = k => w.filter(x => x.relief === k).length, o = [[3, 'gone'], [2, 'mostly helped'], [1, 'helped a little'], [0, 'did nothing']].map(([k, l]) => c(k) ? `${l} ${c(k)}` : '').filter(Boolean), cb = solo.filter(came).length, un = solo.length - w.length;
+    return [ds(m), String(u.length), [o.join(', '), cb ? `came back later ${cb}` : '', un ? `result not given ${un}` : '', u.length - solo.length ? `taken with another medicine ${u.length - solo.length}` : ''].filter(Boolean).join('; ')]; }).sort((x, y) => y[1] - x[1]);
   const two = rd.filter(x => x.pf != null || x.relief != null && x.relief < 2 && !came(x)), yes = two.filter(x => x.pf >= 1).length, notes = ['Counts of days, not doses. Numbers this small can\'t show which medicine is better.']; if (two.length) notes.unshift(`Two hours after medicine: an answer on ${two.length} of ${rd.length} medicine days, and symptom-free on ${yes} of those.`);
-  if (R.length) add('med', 'Rescue medicine', { head: ['Medicine', 'Days', 'What happened'], rows: R, note: notes.join(' ') });
+  if (R.length) add('med', 'Rescue medicine', { head: ['Medicine', 'Days', 'What happened'], rows: R, list: names.map(m => { const l = D.flatMap(x => ((recs[x.d] && recs[x.d].med || {}).log || []).filter(z => z[0] === m).map(z => `${sd(x.d)}${z[1] ? ' ' + clock(z[1]) : ''}${z[2] && !ds(m).endsWith(z[2]) ? ' (' + z[2] + ')' : ''}`)); return l.length ? `${ds(m)}, ${pl(l.length, 'dose')} ticked off: ${l.slice(-20).join(', ')}.` : ''; }).filter(Boolean), note: notes.join(' ') });
   // 5. what the attacks are like
   const how = [], A = attacks(D), many = A.filter(a => a.length > 1), fl = hd.filter(x => x.feel && x.feel.length), DN = ['', 'under 1 hour', '1 to 4 hours', '4 to 24 hours', '1 to 3 days', 'over 3 days'], one = A.filter(a => a.length === 1 && a[0].dur > 0), lc = [1, 2, 3, 4, 5].map(k => [one.filter(a => a[0].dur === k).length, DN[k]]).filter(x => x[0]);
   if (lc.length || many.length) how.push(`Length: ${[...lc.map(([c, l]) => `${l}, ${pl(c, 'attack')}`), ...(many.length ? [`spread over 2 or more days in a row, ${pl(many.length, 'attack')}`] : [])].join('; ')}.`);
@@ -545,6 +572,6 @@ function report(recs, set, today) {
   if (young) q.push(['wait', 'How long until we know if the new dose is working?']); else if (pv.length && bad.length >= 4) q.push(['prev', 'Is my daily medicine doing enough?']); else if (!pv.length && hd.length >= 4) q.push(['nopv', 'Would a daily preventive medicine help me?']);
   return { from, to, n, logged: ans.length, name: set.name || '', S, q };
 }
-const API = { report, limbs, attacks, medChange, medEffect, week, BG, FLAGS, MID, grade, FEELS, twoHour, busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
+const API = { BGT, settle, daily, clock, knownMed, report, limbs, attacks, medChange, medEffect, week, BG, FLAGS, MID, grade, FEELS, twoHour, busy, symL, said, Q, KIND, SYM, MEDS, FOOD, EXPO, medList, questions, parse, answer, redFlag, urgentDays, spots, where, stands, ymd, addDay, logDate, merge, range, fisher, triggers, warnings, rescue, trend, helped, demo };
 if (typeof module !== 'undefined') module.exports = API; else root.MJ = API;
 })(this);
