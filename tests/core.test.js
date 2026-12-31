@@ -70,6 +70,12 @@ ck('cut at next change',M.medEffect(rc,[{d:'2026-11-10',name:'X',what:'start'},{
 const w1={};for(let i=0;i<30;i++){const d=M.addDay('2026-11-01',i),m=i===24||i===28||i===17;w1[d]={d,m:{sleep:m?5:7.5,sq:m?1:3},n:{kind:m?'mig':'none',stress:1}}}
 const w=M.week(M.range(w1,'2026-11-30',30));ck('week',w.now.a===2&&w.was.a===1&&w.starts===2&&w.same.includes('Short sleep (under 6½ h)'),w);
 const w2={};for(let i=0;i<30;i++){const d=M.addDay('2026-11-01',i);w2[d]={d,n:{kind:i>25&&i%2?'mig':'none',sleep:5,stress:3}}}ck('week skips the usual',M.week(M.range(w2,'2026-11-30',30)).same.length===0,M.week(M.range(w2,'2026-11-30',30)))}
+{const ck=(n,c,g)=>{if(!c){bad++;console.log('FAIL report',n,JSON.stringify(g))}},rc={},T={3:'migraine my head was throbbing',4:'just a headache',5:'body migraine no headache my left arm hurt',9:'migraine and my speech was slurred',12:'body migraine no headache dizzy'};
+for(let i=1;i<=20;i++){const d='2026-12-'+String(i).padStart(2,'0');if(i===15)continue;const x=T[i]||'no headache today';rc[d]={d,n:{...M.parse(x,'n',[]),text:x}}}
+const S={meds:[],bg:{},log:[]},R=M.report(rc,S,'2026-12-21'),g=id=>R.S.find(s=>s.id===id),row=l=>g('sum').rows.find(r=>r[0].startsWith(l))[1];
+ck('range',R.from==='2026-12-01'&&R.to==='2026-12-20'&&R.logged===19,[R.from,R.to,R.logged]);ck('counts',row('Headache')==='3'&&row('Days called')==='2'&&row('Separate')==='3'&&row('Days answered')==='19 of 20',g('sum').rows);
+ck('arm first',g('top').list[0].startsWith('Left arm hurt on 1 day: Dec 5. No headache'),g('top').list);ck('speech',g('top').list.some(x=>x==='Trouble speaking on 1 day: Dec 9 (with headache).'),g('top').list);
+ck('unlogged is not clear',g('cal').cal[14].k===''&&g('cal').cal[4].fl,g('cal').cal[14]);ck('no words about suicide',!JSON.stringify(M.report({'2026-12-01':{d:'2026-12-01',n:{kind:'none',text:"i don't want to be here anymore"}}},S,'2026-12-01')).match(/be here|suicid|crisis/i));ck('empty',M.report({},S,'2026-12-01')===null)}
 // statistics
 const p=M.fisher(8,2,1,5);if(Math.abs(p-0.03497)>1e-4){bad++;console.log('fisher',p)}
 const D=M.range(M.demo('2026-12-28',90),'2026-12-28',90),tr=M.triggers(D);
