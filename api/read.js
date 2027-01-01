@@ -75,7 +75,7 @@ function toValues(j, f) { // model answer to journal values, checking everything
 }
 async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
-  if (req.method === 'GET') return res.status(200).json({ ready: !!(process.env.ANTHROPIC_API_KEY && process.env.JOURNAL_PASSCODE) }); // yes or no, nothing else
+  if (req.method === 'GET') return res.status(200).json({ ready: !!(process.env.ANTHROPIC_API_KEY && process.env.JOURNAL_PASSCODE), key: !!process.env.ANTHROPIC_API_KEY, passcode: !!process.env.JOURNAL_PASSCODE }); // yes or no, never the values
   if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
   const key = process.env.ANTHROPIC_API_KEY, pass = process.env.JOURNAL_PASSCODE;
   if (!key || !pass) return res.status(503).json({ error: 'setup' });
