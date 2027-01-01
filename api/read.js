@@ -19,7 +19,7 @@ function fields(kind, meds, own) {
     pain: num('Worst pain, 0 to 10, only if she gives a number or a clear word (mild 3, moderate 5, severe 8).'),
     start: { ...pick(['night', 'am', 'pm', 'eve']), description: 'When the migraine or headache began. night = overnight or on waking, am = before noon, pm = noon to 5, eve = after 5.' },
     feel: list(MJ.FEELS.map(s => s[0]), 'What her head pain feels like: ' + MJ.FEELS.map(s => s[0] + ' = ' + s[1]).join(', ') + '. Only head pain, not numbness or other body parts.'),
-    sym: list(MJ.SYM.map(s => s[0]).concat(own.sym), 'Her own body symptoms.'),
+    sym: list(MJ.SYM.map(s => s[0]).concat(own.sym), 'Her own body symptoms. If she says her body felt fine, good or normal, or that she had no symptoms or nothing going on in her body, that is an answer: ["none"].'),
     other_sym: { type: 'array', items: { type: 'string' }, description: 'Her symptoms that fit nothing in sym, two or three plain words each. Usually empty.' },
     meds: list(meds, 'Medicine she took to stop a migraine or headache.'),
     other_meds: { type: 'array', items: { type: 'string' }, description: 'Rescue medicines she took that are not in the meds list, name only. Usually empty.' },
@@ -49,6 +49,7 @@ Rules
 - Record only what SHE says about HERSELF for the time asked about. Leave out other people (her kids, husband, sister, coworkers), other days, plans, "if" statements, things a doctor said might happen, and general talk.
 - Never guess. If she did not talk about something, use unsaid, -1 or an empty list. A missing answer is fine. A made-up answer is harmful.
 - When she corrects herself, use the last version ("a six no more like an eight" is 8).
+- "Fine", "good", "normal", "nothing" or "didn't have any" about a topic IS an answer, never unsaid: "my body felt fine" is sym ["none"], "took nothing" is meds ["none"], "meals were fine" is skip no, "stress was fine" is stress low.
 - Respect "no", "not", "didn't" and "without".
 - She may be reading down a checklist, so a topic followed by a short answer is an answer: "exercise too little", "water not a lot", "cheese no".
 - Voice typing often mangles the start of a sentence: "at a mile and migraine" is "had a mild migraine", "General stress last day" is "generally stressless day". If you cannot tell what she meant, leave it unsaid.

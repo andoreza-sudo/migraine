@@ -78,7 +78,9 @@ const fresh = () => { const s = $('say').value; return s.startsWith(sess.old) ? 
 function vals(extra) {
   const f = fresh(), ai = sess.ai && f.startsWith(sess.ai.text) ? sess.ai : null, rest = (ai ? f.slice(ai.text.length) : f) + (extra ? '. ' + extra : ''), v = { ...sess.base }, held = k => sess.fx.includes(k) && !(k in sess.man);
   const put = p => { for (const k in p) if (!held(k)) v[k] = Array.isArray(p[k]) && Array.isArray(v[k]) ? [...new Set([...v[k], ...p[k]])] : p[k]; };
-  if (ai) put(ai.v); const p = MJ.parse(rest, kind, set.meds, date < MJ.logDate(Date.now()), lastKind()); put(p);
+  if (ai) { put(ai.v); const own = MJ.parse(ai.text, kind, set.meds, date < MJ.logDate(Date.now()), lastKind()); // where Claude left a blank, keep a plain "none" or "fine" the phone heard, so a tick never disappears
+    for (const k of ['sym', 'expo', 'meds', 'skip', 'caf', 'alc', 'move', 'period']) { const x = own[k]; if (v[k] == null && !held(k) && (x === 0 || Array.isArray(x) && !x.length)) v[k] = x; } }
+  const p = MJ.parse(rest, kind, set.meds, date < MJ.logDate(Date.now()), lastKind()); put(p);
   const pain = p.pain != null ? p.pain : ai && ai.v.pain;
   if (kind === 'a' && pain != null && sess.base.pain != null && !held('pain')) v.pain = Math.max(pain, sess.base.pain); // easing later must not erase the worst
   for (const q of ['sym', 'expo', 'food']) for (const k of set.own[q] || []) if (!held(q) && MJ.said(rest, k)) v[q] = [...new Set([...(v[q] || []), k])]; // things she added herself, heard by name
